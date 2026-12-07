@@ -46,7 +46,7 @@ In, from the start, on **Linux, macOS and Windows**:
 - Pull logs and exported settings / theme tokens from the app’s
   external files directory
 - Push a settings JSON or theme override
-- Start Monitor mode (`adb shell am start -a io.github.zombi3slayz.qdisplay.MONITOR`)
+- Start Monitor mode when the Monitor APK is installed (`adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity`); if it is missing, report that rather than targeting the non-exported home placeholder
 - A documented one-click recovery path that uninstalls QDisplay and
   leaves Horizon OS as it was
 - Later: start or embed the wireless desktop stream server

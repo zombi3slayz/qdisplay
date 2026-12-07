@@ -37,6 +37,7 @@ import read_session as rs  # noqa: E402
 
 # Valid (tiny) APKs for the manifest-aware install policy.
 sys.path.insert(0, str(APP_DIR.parent / "tests"))
+from qdisplay_core.fake import FakePackage
 from testutil import build_apk, write_manifest  # noqa: E402
 
 HOME_PKG = "io.github.zombi3slayz.qdisplay"
@@ -91,7 +92,11 @@ class GuardTests(unittest.TestCase):
             ["devices", "-l"], ["install", "-r", "/tmp/a.apk"], ["uninstall", qc.PACKAGE],
             ["shell", "getprop"], ["shell", "dumpsys", "battery"], ["tcpip", "5555"],
             ["connect", "192.168.1.5:5555"], ["pair", "192.168.1.5:37000", "123456"],
-            ["shell", "am", "start", "-a", "io.github.zombi3slayz.qdisplay.MONITOR"],
+            ["shell", "am", "start", "-n", "io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity",
+             "-a", "io.github.zombi3slayz.qdisplay.MONITOR",
+             "--es", "display.screen_size", "Large", "--es", "display.distance", "1.5 m",
+             "--es", "display.curvature", "Flat", "--es", "display.theme", "Dark",
+             "--es", "monitor.source", "PC wireless", "--es", "source", "wireless"],
             ["shell", "am", "broadcast", "-p", qc.PACKAGE, "-a", "io.github.zombi3slayz.qdisplay.TEAMLINK_ON"],
             ["exec-out", "screencap", "-p"], qc.logcat_args(False), qc.logcat_args(True),
             qc.pull_args(qc.tl.STATUS_REMOTE, None),
@@ -146,6 +151,8 @@ class GuardTests(unittest.TestCase):
             ["shell", "pm", "uninstall", qc.PACKAGE], ["tcpip", "22"], ["connect", "-x"],
             ["pair", "1.2.3.4:5", "abc"], ["logcat", "-f", "/sdcard/x"], ["exec-out", "cat", "/etc/passwd"],
             [], ["push", "a", "/sdcard/b"], ["pull", "/sdcard/b"], ["shell", "flash"], ["shell", "dd", "if=/dev/zero"],
+            ["shell", "am", "start", "-a", "io.github.zombi3slayz.qdisplay.MONITOR"],
+            ["shell", "am", "start", "-n", "io.github.zombi3slayz.qdisplay/.MonitorActivity"],
         ):
             with self.assertRaises(qc.Unsafe, msg=str(args)):
                 qc.guard(args)
@@ -273,8 +280,13 @@ class MockApp(unittest.TestCase):
         self.assertEqual(r["verification"], "unverified")
         self.assertTrue((self.home / "uploads" / "evil_name.apk").is_file())
         self.assertTrue(self.c.json("POST", "/api/launch")[1]["ok"])
-        self.assertTrue(self.c.json("POST", "/api/monitor")[1]["ok"])
-        self.assertIn("monitor", self.app.backend.calls)
+        # only the home APK is installed in this test: Monitor must not be started
+        st, r = self.c.json("POST", "/api/monitor")
+        self.assertEqual(st, 200, r)
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["code"], "monitor_not_installed")
+        self.assertTrue(r["install"])
+        self.assertIn("not installed", r["message"].lower())
         self.assertTrue(self.c.json("POST", "/api/force_stop")[1]["ok"])
         # destructive actions need confirm
         self.assertEqual(self.c.json("POST", "/api/uninstall", {})[0], 428)
@@ -751,7 +763,63 @@ def core_format() -> str:
     return SETTINGS_FORMAT
 
 
+class MonitorLaunchApi(unittest.TestCase):
+    """POST /api/monitor: explicit LaunchActivity when installed, else install hook."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "QDisplay"
+        self.app = qc.App(qc.MockBackend(), self.home, screen_interval=60, live_interval=60, no_screens=True)
+        self.addCleanup(self.app.session.close)
+        self.app.refresh_devices()
+        self.srv = qc.make_server(self.app, 0)
+        self.thread = threading.Thread(target=self.srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.srv.shutdown)
+        self.addCleanup(self.srv.server_close)
+        self.c = Client(f"http://127.0.0.1:{self.srv.server_address[1]}", self.app.token, self.srv.server_address[1])
+
+    def test_not_installed_returns_install_hook_and_does_not_start_the_placeholder(self):
+        st, r = self.c.json("POST", "/api/monitor")
+        self.assertEqual(st, 200, r)
+        self.assertEqual((r["ok"], r["code"], r["app"], r["install"]),
+                         (False, "monitor_not_installed", "monitor", True), r)
+        self.assertIn("io.github.zombi3slayz.qdisplay.monitor", r["package"])
+        self.assertFalse(self.app.backend._dev.last_am_start)
+        self.assertNotIn("MonitorActivity", r.get("message", "") + r.get("error", ""))
+
+    def test_installed_starts_launch_activity_with_display_extras(self):
+        mon = HOME_PKG + ".monitor"
+        self.app.backend._dev.packages[mon] = FakePackage(1, "0.1.0")
+        st, r = self.c.json("POST", "/api/monitor")
+        self.assertEqual(st, 200, r)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["component"], mon + "/.LaunchActivity")
+        self.assertEqual(r["extras"]["source"], "wireless")
+        self.assertEqual(r["extras"]["display.screen_size"], "Large")
+        argv = self.app.backend._dev.last_am_start
+        self.assertIn((mon + "/.LaunchActivity"), argv)
+        self.assertNotIn("MonitorActivity", " ".join(argv))
+        self.assertEqual(self.app.backend.screen, "monitor")
+        self.assertIn("monitor", self.app.backend.calls)
+
+    def test_install_hook_uses_the_manifest_aware_monitor_update(self):
+        apks = Path(self.tmp.name) / "apks"
+        mon_apk = build_apk(apks / "monitor.apk", HOME_PKG + ".monitor", 2, "0.2.0")
+        manifest = write_manifest(apks / "releases.json",
+                                  [("monitor", HOME_PKG + ".monitor", mon_apk, 2, "0.2.0")])
+        st, r = self.c.json("POST", "/api/monitor")
+        self.assertEqual(r["code"], "monitor_not_installed")
+        st, r = self.c.json("POST", "/api/update", {"app": "monitor", "manifest": str(manifest)})
+        self.assertEqual((st, r.get("verification"), r.get("package")), (200, "manifest", HOME_PKG + ".monitor"), r)
+        st, r = self.c.json("POST", "/api/monitor")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["component"], HOME_PKG + ".monitor/.LaunchActivity")
+
+
 class UiWiring(unittest.TestCase):
+
     def test_every_element_the_script_uses_exists(self):
         import re
         js = (APP_DIR / "web" / "app.js").read_text()

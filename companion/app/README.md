@@ -77,7 +77,7 @@ macOS setup, if you need it: `xcode-select --install` (or
   beside them, so they need the override unless `~/QDisplay/releases.json` lists
   them. Every install archives the new APK (and the one it replaces, pulled from
   the headset) under `~/QDisplay/apk-archive/` for rollback. **Launch QDisplay**,
-  **Open Monitor mode** (`am start -a io.github.zombi3slayz.qdisplay.MONITOR`),
+  **Open Monitor mode** (starts `io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity` with the home app's display/source extras when the Monitor APK is installed; otherwise shows “Monitor app not installed” and an Install Monitor button that uses the manifest-aware update flow). The in-home placeholder is not exported and is never targeted. 
   force stop. **Clear app data** and **Uninstall** both ask you to confirm first.
 - **Apps & recovery**: versions of QDisplay, Q-UI and Monitor, update from the
   manifest, **roll back** from the archive (`adb install -r -d`, confirm first),

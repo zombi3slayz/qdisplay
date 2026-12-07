@@ -190,7 +190,16 @@ $("apk-upload").onclick = async () => {
   const j = await r.json(); showOut("inst-out", installSay(j)); pollState();
 };
 $("b-launch").onclick = async () => { showOut("inst-out", say(await post("/api/launch"), "Launched")); };
-$("b-monitor").onclick = async () => { showOut("inst-out", say(await post("/api/monitor"), "Monitor mode requested")); };
+$("b-monitor").onclick = async () => {
+  const r = await post("/api/monitor");
+  $("b-monitor-install").hidden = !(r && r.code === "monitor_not_installed");
+  showOut("inst-out", say(r, "Monitor mode requested"));
+};
+$("b-monitor-install").onclick = async () => {
+  const r = await post("/api/update", { app: "monitor", manifest: $("m-manifest").value, allow_downgrade: $("opt-down").checked });
+  showOut("inst-out", installSay(r));
+  if (r && r.ok) { $("b-monitor-install").hidden = true; loadApps(); pollState(); }
+};
 $("b-stop").onclick = async () => { say(await post("/api/force_stop"), "Stopped"); };
 $("b-clear").onclick = async () => {
   if (await confirmDialog("Clear QDisplay data?", "This erases QDisplay's settings and favorites on the headset. The app stays installed.", "Clear data"))

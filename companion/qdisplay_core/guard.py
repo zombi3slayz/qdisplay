@@ -20,6 +20,8 @@ import re
 from qdisplay_core.constants import (
     HOME_PACKAGE,
     MONITOR_ACTION,
+    MONITOR_EXTRA_VALUES,
+    MONITOR_LAUNCH_COMPONENT,
     OUR_PACKAGES,
     STOCK_HOME_PACKAGE,
 )
@@ -48,7 +50,9 @@ _SHELL_ALLOWED = [
     re.compile(r"^df -h$"),
     re.compile(rf"^am start -n {_PKG}/\.HomeActivity -a android\.intent\.action\.MAIN "
                r"-c android\.intent\.category\.LAUNCHER$"),
-    re.compile(rf"^am start -a {re.escape(MONITOR_ACTION)}$"),
+    # Monitor is allowed only via the structured parser below (explicit
+    # .monitor/.LaunchActivity + the home app's --es extras). The implicit
+    # MONITOR action alone, and the non-exported home placeholder, are refused.
     re.compile(rf"^am force-stop {_PKG}$"),
     re.compile(rf"^am broadcast -p {_PKG} -a {_PKG}\.TEAMLINK_(ON|OFF|SNAPSHOT)$"),
     # Settings bridge: package-scoped, action namespaced to the home package.
@@ -112,6 +116,35 @@ def _plain_local(path: str) -> bool:
     return bool(path) and not path.startswith("-") and "\x00" not in path and "\n" not in path
 
 
+def _allowed_monitor_start(rest: list[str]) -> bool:
+    """``am start -n <monitor>/.LaunchActivity [-a MONITOR] (--es KEY VALUE)*``.
+
+    Values must be exactly the enums the home app sends. The home placeholder
+    ``.MonitorActivity`` is never allowed. Parsed as argv so values may contain
+    spaces (``1.5 m``, ``PC wired (USB)``) without joining them first.
+    """
+    if len(rest) < 4 or rest[:3] != ["am", "start", "-n"]:
+        return False
+    if rest[3] != MONITOR_LAUNCH_COMPONENT:
+        return False
+    i = 4
+    if i + 1 < len(rest) and rest[i] == "-a":
+        if rest[i + 1] != MONITOR_ACTION:
+            return False
+        i += 2
+    seen: set[str] = set()
+    while i < len(rest):
+        if i + 2 >= len(rest) or rest[i] != "--es":
+            return False
+        key, value = rest[i + 1], rest[i + 2]
+        allowed = MONITOR_EXTRA_VALUES.get(key)
+        if not allowed or value not in allowed or key in seen:
+            return False
+        seen.add(key)
+        i += 3
+    return True
+
+
 def guard(args: list[str]) -> None:
     """Raise Unsafe unless ``args`` (the adb arguments after any -s serial) is allowed."""
     a = [str(x) for x in args]
@@ -121,6 +154,8 @@ def guard(args: list[str]) -> None:
     if sub in ("devices", "get-state", "version", "start-server"):
         return
     if sub == "shell":
+        if rest[:2] == ["am", "start"] and _allowed_monitor_start(rest):
+            return
         cmd = " ".join(rest)
         if _DENY.search(cmd):  # defense in depth, device-side commands only
             raise Unsafe(f"blocked adb shell command: {cmd[:80]}")

@@ -36,6 +36,7 @@ class FakeDevice:
     files: dict[str, bytes] = field(default_factory=dict)
     disabled: set[str] = field(default_factory=set)
     home_activity: str = "com.oculus.vrshell/.MainActivity"
+    last_am_start: tuple[str, ...] = ()
     pids: dict[str, str] = field(default_factory=dict)
     logcat: str = "12-07 00:00:00.000  123  456 I QDisplay: hello\n"
     reverse: dict[str, str] = field(default_factory=dict)
@@ -239,8 +240,12 @@ class FakeAdbRunner:
             if pkg in d.packages:
                 return self._result(args, f"package:{self._remote_apk(pkg)}\n", serial=serial)
             return self._result(args, rc=1, serial=serial)
-        if shell[:2] == ("pm", "list") and "-d" in shell:
-            lines = [f"package:{p}" for p in sorted(d.disabled)]
+        if shell[:3] == ("pm", "list", "packages"):
+            names = set(d.disabled) if "-d" in shell else set(d.packages)
+            filt = [x for x in shell[3:] if not x.startswith("-")]
+            if filt:
+                names = {n for n in names if filt[0] in n}
+            lines = [f"package:{p}" for p in sorted(names)]
             return self._result(args, "\n".join(lines) + ("\n" if lines else ""), serial=serial)
         if shell[:2] == ("pm", "enable"):
             pkg = shell[2]
@@ -252,7 +257,8 @@ class FakeAdbRunner:
         if shell[:2] == ("am", "broadcast"):
             return self._handle_broadcast(d, shell, args, serial)
         if shell[:2] == ("am", "start"):
-            return self._result(args, "Starting: Intent { }\n", serial=serial)
+            d.last_am_start = tuple(shell)
+            return self._result(args, "Starting: Intent { " + " ".join(shell[2:]) + " }\n", serial=serial)
         if shell[:2] == ("am", "force-stop"):
             return self._result(args, serial=serial)
         if shell[:3] == ("cmd", "package", "resolve-activity"):

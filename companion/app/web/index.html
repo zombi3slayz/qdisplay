@@ -100,9 +100,10 @@
       <div class="row wrap">
         <button id="b-launch" class="btn primary">Launch QDisplay</button>
         <button id="b-monitor" class="btn">Open Monitor mode</button>
+        <button id="b-monitor-install" class="btn primary" hidden>Install Monitor</button>
         <button id="b-stop" class="btn ghost">Force stop</button>
       </div>
-      <p class="muted small">Monitor mode sends <code>am start -a io.github.zombi3slayz.qdisplay.MONITOR</code>.</p>
+      <p class="muted small">When the Monitor APK (<code>io.github.zombi3slayz.qdisplay.monitor</code>) is installed, this starts <code>am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity</code> with the same <code>display.*</code> and <code>source</code> extras the home app sends. The in-home placeholder is not exported and is never targeted. If the Monitor APK is missing, use <strong>Install Monitor</strong> (the same manifest-aware update flow as the Apps &amp; recovery tab).</p>
       <hr>
       <h3>Remove</h3>
       <div class="row wrap">

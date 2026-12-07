@@ -57,6 +57,7 @@ from qdisplay_core import signing as core_signing  # noqa: E402
 from qdisplay_core.adb.devices import classify_headset, is_protected_kind  # noqa: E402
 from qdisplay_core.adb.runner import AdbError as CoreAdbError, GuardedRunner, RealAdbRunner  # noqa: E402
 from qdisplay_core.apk.axml import AxmlError, read_apk_identity  # noqa: E402
+from qdisplay_core.launch import launch_monitor  # noqa: E402
 from qdisplay_core.apk.manager import ApkManager  # noqa: E402
 from qdisplay_core.apk.releases import ManifestError, ReleasesManifest, load_releases, resolve_manifest  # noqa: E402
 from qdisplay_core.device_info import collect_device_info  # noqa: E402
@@ -1887,7 +1888,41 @@ class App:
         return self._result("launch QDisplay", self.backend.launch(self._mutable()))
 
     def post_monitor(self, body: dict[str, Any]) -> dict[str, Any]:
-        return self._result("Monitor intent", self.backend.monitor(self._mutable()))
+        """Start the Monitor APK if it is installed; otherwise say so and offer an install."""
+        serial = self._mutable()
+        overrides: dict[str, str] = {}
+        extras = body.get("extras") if isinstance(body.get("extras"), dict) else {}
+        from qdisplay_core.constants import MONITOR_EXTRA_VALUES, MONITOR_LAUNCH_COMPONENT, MONITOR_PACKAGE
+        for key in MONITOR_EXTRA_VALUES:
+            raw = extras.get(key, body.get(key))
+            if raw not in (None, ""):
+                overrides[key] = str(raw)
+        try:
+            result = launch_monitor(self._runner(), serial, extras=overrides or None)
+        except ValueError as exc:
+            raise ApiError(str(exc), 422) from exc
+        if result.ok and hasattr(self.backend, "screen"):
+            self.backend.screen = "monitor"
+            note = getattr(self.backend, "_note", None)
+            if callable(note):
+                note("monitor")
+        if not result.installed:
+            return {
+                "ok": False,
+                "error": result.message,
+                "message": result.message,
+                "code": "monitor_not_installed",
+                "package": MONITOR_PACKAGE,
+                "app": "monitor",
+                "install": True,
+            }
+        self._op("Monitor: " + result.component)
+        return {
+            "ok": result.ok,
+            "message": result.message,
+            "component": result.component,
+            "extras": result.extras,
+        }
 
     def post_force_stop(self, body: dict[str, Any]) -> dict[str, Any]:
         return self._result("force-stop QDisplay", self.backend.force_stop(self._mutable()))

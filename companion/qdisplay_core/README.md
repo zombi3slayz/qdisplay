@@ -99,6 +99,20 @@ exported, or pushed.
 
 No flashing, no factory reset, no bootloader, no `settings`/`setprop`, nothing outside our packages. Recovery **never runs** `cmd package set-home-activity`: a replacement home component is never guessed. Clearing our package as the HOME role holder (when it is the current default) and re-enabling `com.oculus.vrshell` only if it is disabled is enough; the system keeps or restores its own home.
 
+## Launch Monitor
+
+If `io.github.zombi3slayz.qdisplay.monitor` is installed (`pm path`, then `pm list packages`), the CLI `monitor` command and the dashboard **Open Monitor mode** button run:
+
+```
+adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity \
+  -a io.github.zombi3slayz.qdisplay.MONITOR \
+  --es display.screen_size Large --es display.distance '1.5 m' \
+  --es display.curvature Flat --es display.theme Dark \
+  --es monitor.source 'PC wireless' --es source wireless
+```
+
+Those are the same string extras the home app's `Shortcuts.putMonitorExtras` sends (Prefs defaults if you don't override them). The home placeholder `MonitorActivity` is **not exported** and is never started with `-n`. HomeActivity has no exported extra that opens Monitor, so if the APK is missing the companion reports **Monitor app not installed** (the dashboard offers the manifest-aware Install Monitor button).
+
 ## What the guard allows
 
 `guard.py` refuses every adb command that does not match one of these (arguments after any `-s SERIAL`):
@@ -110,7 +124,7 @@ No flashing, no factory reset, no bootloader, no `settings`/`setprop`, nothing o
 | `uninstall` | one of our three packages only |
 | `pull` | `files/{settings-export,qdisplay-settings,monitor-settings}.json`, `files/logs/*.log`, `files/teamlink[/*]` under one of our packages, and `/data/app/.../*.apk` (archive before update) |
 | `push` | a local `.json` to `files/import/settings.json`, `files/theme_tokens.json` or `files/monitor-settings.json` under one of our packages |
-| `shell` | `getprop [ro.*]`, `dumpsys battery`, `dumpsys package <ours>`, `pm list packages [-d]`, `pm path <ours>`, `pm clear <home>`, `pm enable com.oculus.vrshell`, `pidof <ours>`, `df -h`, `am start` (home activity / MONITOR action), `am force-stop <home>`, `am broadcast -p <ours> -a <TEAMLINK_* / EXPORT_SETTINGS / IMPORT_SETTINGS>`, `mkdir -p .../files/import`, `ip -f inet addr show wlan0`, `cmd package resolve-activity --brief -c android.intent.category.HOME`, `cmd role remove-role-holder android.app.role.HOME <ours>`, `run-as <ours> cat .../shared_prefs/qdisplay.xml` |
+| `shell` | `getprop [ro.*]`, `dumpsys battery`, `dumpsys package <ours>`, `pm list packages [-d]`, `pm path <ours>`, `pm clear <home>`, `pm enable com.oculus.vrshell`, `pidof <ours>`, `df -h`, `am start` (home launcher activity, or `io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity` plus the home app's `--es` display/source extras), `am force-stop <home>`, `am broadcast -p <ours> -a <TEAMLINK_* / EXPORT_SETTINGS / IMPORT_SETTINGS>`, `mkdir -p .../files/import`, `ip -f inet addr show wlan0`, `cmd package resolve-activity --brief -c android.intent.category.HOME`, `cmd role remove-role-holder android.app.role.HOME <ours>`, `run-as <ours> cat .../shared_prefs/qdisplay.xml` |
 | `exec-out` | `screencap -p` and the fixed Team link `cat`/`tail` form |
 | `bugreport` | a local `.zip` |
 | `reverse` | `tcp:P tcp:P` (P 1024-65535), `--remove tcp:P`, `--list` |

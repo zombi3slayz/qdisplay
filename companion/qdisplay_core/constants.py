@@ -24,6 +24,29 @@ PACKAGE_TO_KEY = {v: k for k, v in APP_KEYS.items()}
 
 # Intent actions and broadcasts (always scoped with ``am ... -p <package>``).
 MONITOR_ACTION = "io.github.zombi3slayz.qdisplay.MONITOR"
+# Explicit component the home app starts when the Monitor APK is installed
+# (Shortcuts.MONITOR_LAUNCH). The in-home MonitorActivity is not exported.
+MONITOR_LAUNCH_CLASS = "io.github.zombi3slayz.qdisplay.monitor.LaunchActivity"
+MONITOR_LAUNCH_COMPONENT = f"{MONITOR_PACKAGE}/.LaunchActivity"
+
+# String extras Shortcuts.putMonitorExtras sends (all --es). Values are the
+# Prefs enums in the home app; `source` is the normalised form it also sends.
+MONITOR_EXTRA_VALUES: dict[str, tuple[str, ...]] = {
+    "display.screen_size": ("Small", "Medium", "Large", "Huge", "Cinema"),
+    "display.distance": ("0.8 m", "1.0 m", "1.5 m", "2.0 m", "3.0 m"),
+    "display.curvature": ("Flat", "Slight", "Medium", "Strong"),
+    "display.theme": ("Dark", "Midnight", "Light", "High contrast"),
+    "monitor.source": ("PC wireless", "PC wired (USB)", "Ask each time"),
+    "source": ("auto", "wireless", "usb", "hdmi", "ask"),
+}
+MONITOR_EXTRA_DEFAULTS: dict[str, str] = {
+    "display.screen_size": "Large",
+    "display.distance": "1.5 m",
+    "display.curvature": "Flat",
+    "display.theme": "Dark",
+    "monitor.source": "PC wireless",
+    "source": "wireless",  # derived from the default monitor.source
+}
 TEAMLINK_SNAPSHOT = "io.github.zombi3slayz.qdisplay.TEAMLINK_SNAPSHOT"
 TEAMLINK_ON = "io.github.zombi3slayz.qdisplay.TEAMLINK_ON"
 TEAMLINK_OFF = "io.github.zombi3slayz.qdisplay.TEAMLINK_OFF"

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from qdisplay_core import __version__
 from qdisplay_core.adb.devices import list_devices, require_usable
+from qdisplay_core.launch import launch_monitor
 from qdisplay_core.adb.find import find_adb
 from qdisplay_core.adb.runner import AdbError, GuardedRunner, RealAdbRunner
 from qdisplay_core.apk.manager import ApkManager
@@ -19,6 +20,9 @@ from qdisplay_core.constants import (
     APP_KEYS,
     HOME_PACKAGE,
     MONITOR_ACTION,
+    MONITOR_EXTRA_VALUES,
+    MONITOR_LAUNCH_COMPONENT,
+    MONITOR_PACKAGE,
     OUR_PACKAGES,
     PACKAGE_TO_KEY,
 )
@@ -100,7 +104,13 @@ def build_parser() -> argparse.ArgumentParser:
     rec.add_argument("--confirm", required=True, help=f"Must be {CONFIRM_PHRASE}")
 
     sub.add_parser("launch", help="Start the home app")
-    sub.add_parser("monitor", help=f"Start monitor mode ({MONITOR_ACTION})")
+    mon = sub.add_parser("monitor", help=f"Start {MONITOR_LAUNCH_COMPONENT} if the Monitor APK is installed")
+    mon.add_argument("--source", choices=MONITOR_EXTRA_VALUES["source"], help="Normalised source extra (default: derived from monitor.source)")
+    mon.add_argument("--screen-size", dest="screen_size", choices=MONITOR_EXTRA_VALUES["display.screen_size"])
+    mon.add_argument("--distance", choices=MONITOR_EXTRA_VALUES["display.distance"])
+    mon.add_argument("--curvature", choices=MONITOR_EXTRA_VALUES["display.curvature"])
+    mon.add_argument("--theme", choices=MONITOR_EXTRA_VALUES["display.theme"])
+    mon.add_argument("--monitor-source", dest="monitor_source", choices=MONITOR_EXTRA_VALUES["monitor.source"])
 
     st = sub.add_parser("stream", help="Start or stop the desktop video-sender stub (QDMP)")
     st.add_argument("--stop", action="store_true")
@@ -183,12 +193,28 @@ def main(argv: list[str] | None = None) -> int:
             print((r.stdout or r.stderr).strip())
             return 0 if r.ok else 1
         if args.cmd == "monitor":
-            r = runner.run(
-                ["shell", "am", "start", "-a", MONITOR_ACTION],
-                serial=dev.serial,
-            )
-            print((r.stdout or r.stderr).strip())
-            return 0 if r.ok else 1
+            overrides = {}
+            if getattr(args, "screen_size", None):
+                overrides["display.screen_size"] = args.screen_size
+            if getattr(args, "distance", None):
+                overrides["display.distance"] = args.distance
+            if getattr(args, "curvature", None):
+                overrides["display.curvature"] = args.curvature
+            if getattr(args, "theme", None):
+                overrides["display.theme"] = args.theme
+            if getattr(args, "monitor_source", None):
+                overrides["monitor.source"] = args.monitor_source
+            if getattr(args, "source", None):
+                overrides["source"] = args.source
+            result = launch_monitor(runner, dev.serial, extras=overrides or None)
+            print(result.message)
+            if not result.installed:
+                print(
+                    "Install the Monitor APK (io.github.zombi3slayz.qdisplay.monitor) first. "
+                    "The home placeholder cannot be started from here (it is not exported).",
+                    file=sys.stderr,
+                )
+            return 0 if result.ok else 1
         print(f"unknown command {args.cmd}", file=sys.stderr)
         return 2
     except (AdbError, ManifestError, SettingsError) as exc:
