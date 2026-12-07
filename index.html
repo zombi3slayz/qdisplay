@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QDisplay: give your Quest 2 a second life</title>
+<meta name="description" content="Open-source home screen and monitor mode that turns a Quest 2 into a standalone monitor and small computer. Repurposing tech, reducing waste.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script>(function(){try{var t=localStorage.getItem("qd-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}})();</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<div class="wrap bar">
+<a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28"><span>QDisplay</span></a>
+<nav aria-label="Main"><a href="index.html" aria-current="page">Home</a><a href="docs.html">Docs</a><a href="commands.html">Commands</a><a href="forum.html">Forum</a><a href="https://github.com/zombi3slayz/qdisplay" rel="noopener">GitHub</a></nav>
+<button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark and light theme" title="Toggle theme">◐</button>
+</div>
+</header>
+<main id="main" class="wrap">
+
+<section class="hero">
+<h1>Give your Quest 2 a second life.</h1>
+<p class="lead">QDisplay is an open-source home screen and monitor mode for Meta Quest headsets. The goal: turn an old Quest 2 into a standalone, controller-optional monitor and small computer, instead of leaving it in a drawer.</p>
+<p class="cta"><a class="btn primary" href="#get-started">Get started</a> <a class="btn" href="https://github.com/zombi3slayz/qdisplay" rel="noopener">View on GitHub</a> <a class="btn" href="https://discord.gg/S5PHkpyuFU" rel="noopener">Join the Discord</a></p>
+</section>
+
+<section id="what">
+<h2>What is QDisplay?</h2>
+<p>QDisplay is a sideloaded Android app (package <code>io.github.zombi3slayz.qdisplay</code>) that runs on top of the stock Horizon OS. You open it from <strong>Library → Unknown Sources</strong>. It is not firmware and it does not replace the system.</p>
+<div class="grid">
+<div class="card"><h3>Home</h3><p>A launcher-style home screen with an app grid, favorites and quick tiles. Dark, light, midnight and high-contrast themes. Settings with key remapping and a live controller tester.</p></div>
+<div class="card"><h3>Monitor mode</h3><p>The headset as a virtual screen for your PC desktop, wireless first and wired HDMI where it can be done safely. <strong>Today it is a preview screen and entry point</strong>; the streaming engine is still being built.</p></div>
+<div class="card"><h3>Any input</h3><p>Hand tracking, Touch controllers, Bluetooth Xbox / PS5 gamepads, keyboard and mouse. None is required.</p></div>
+<div class="card"><h3>Companion <span class="badge next">Coming in the next release</span></h3><p>A desktop app for Linux, macOS and Windows that installs, launches and watches QDisplay over adb. It is a first draft, tested so far with a built-in fake headset.</p></div>
+</div>
+</section>
+
+<section id="mission">
+<h2>Why: repurposing tech, reducing waste</h2>
+<p>VR headsets are capable computers that often spend their later years in a drawer. When a new generation ships, the last one is treated as "old" long before it stops working, and that wastes hardware, energy and materials.</p>
+<p>QDisplay exists to repurpose that tech. We start with the Quest 2 and keep it recoverable: we build on the stock system, we do <strong>not</strong> flash firmware, and uninstalling QDisplay puts the headset back the way you found it.</p>
+</section>
+
+<section id="status">
+<h2>Status</h2>
+<p>Early and honest. Here is where each piece stands. The full checklist lives in the <a href="https://github.com/zombi3slayz/qdisplay/blob/main/ROADMAP.md" rel="noopener">ROADMAP.md</a> on GitHub.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Piece</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>Home app v0.2.0</td><td><span class="badge now">Available now (v0.2.0)</span> Source builds. Needs on-device testing, so please report what you see.</td></tr>
+<tr><td>Home app v0.3.0 (first-run tutorial, hidden Developer options, Team link)</td><td><span class="badge next">Coming in the next release</span> In progress and not published yet.</td></tr>
+<tr><td>Desktop companion (Linux, macOS, Windows)</td><td><span class="badge next">Coming in the next release</span> First draft.</td></tr>
+<tr><td>Monitor mode</td><td>Preview and entry point only. Size, distance and curve settings are saved but not applied yet. See <a href="https://github.com/zombi3slayz/qdisplay/blob/main/ROADMAP.md" rel="noopener">Next</a> in the roadmap.</td></tr>
+<tr><td>App store and catalog</td><td><span class="badge plan">Planned</span> Catalog schema and one example entry exist.</td></tr>
+<tr><td>Custom firmware / independent OS</td><td>Not part of this project. Research only, never required, and never flashed.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="get-started">
+<h2>Download and get started</h2>
+<div class="note"><strong>No prebuilt release yet.</strong> There is nothing under <a href="https://github.com/zombi3slayz/qdisplay/releases" rel="noopener">Releases</a> at the moment. Until there is, you build the APK from source (it is a small build). When a release appears, it will be listed on that page.</div>
+<h3>Before you start</h3>
+<ul>
+<li>A Quest 2 with <strong>Developer Mode</strong> turned on (needs a Meta developer account and the Meta Horizon phone app).</li>
+<li>A PC with <code>adb</code> (Android platform-tools, or the copy that ships with SideQuest) and a USB-C cable.</li>
+<li>To build: JDK 17, Python 3, and an Android SDK with platform API 32 and build-tools 34.x.</li>
+</ul>
+<h3>1. Get the source and build</h3>
+<pre class="cmd"><code>git clone https://github.com/zombi3slayz/qdisplay.git
+cd qdisplay
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/Android/Sdk
+export ANDROID_SDK_ROOT=&quot;$ANDROID_HOME&quot;
+./scripts/build.sh</code></pre>
+<p>The APKs are written to <code>artifacts/</code>. Use the <strong>standard</strong> one (<code>qdisplay-0.2.0-debug.apk</code>). The "launcher" variant only adds a HOME filter that Horizon OS typically ignores; skip it until the standard build behaves. See <a href="https://github.com/zombi3slayz/qdisplay/blob/main/scripts/README.md" rel="noopener">scripts/README.md</a> for toolchain details.</p>
+<h3>2. Sideload</h3>
+<p>Connect the headset, accept the USB debugging prompt inside it, then:</p>
+<pre class="cmd"><code>adb install -r artifacts/qdisplay-0.2.0-debug.apk</code></pre>
+<p>Prefer a GUI? SideQuest can install the same APK.</p>
+<h3>3. Open it</h3>
+<p>In the headset, open <strong>Library → Unknown Sources → QDisplay</strong>. Leave auto-launch off until you have tested the app. More options for launching are on the <a href="commands.html">Commands</a> page.</p>
+<h3>4. Uninstall any time</h3>
+<pre class="cmd"><code>adb uninstall io.github.zombi3slayz.qdisplay</code></pre>
+<p>That removes QDisplay completely. You can also delete it in SideQuest's installed apps, then reboot.</p>
+<div class="note warn"><strong>Safety.</strong> QDisplay is an ordinary app and does not touch the bootloader, system partitions or Meta Home. Never follow bootloader-unlock, kexec or custom-firmware guides against a QDisplay install; they can brick a headset with no supported recovery. On a Quest 3, testing the APK is fine, but flashing or changing the system image is out of scope and strongly discouraged. Do not post serial numbers, account identifiers or IP addresses in issues.</div>
+</section>
+
+<section id="community">
+<h2>Join the community</h2>
+<div class="grid two">
+<div class="card"><h3>Discord (live chat)</h3><p>Ask questions, share setups and follow development.</p><p><a class="btn primary" href="https://discord.gg/S5PHkpyuFU" rel="noopener">Join the Discord</a></p></div>
+<div class="card"><h3>GitHub Discussions (forum)</h3><p>Longer, searchable threads: Q&amp;A, ideas, show and tell.</p><p><a class="btn" href="forum.html">Open the forum page</a></p></div>
+</div>
+<p>Want to help? Read <a href="https://github.com/zombi3slayz/qdisplay/blob/main/CONTRIBUTING.md" rel="noopener">CONTRIBUTING.md</a>, and file test results with the <a href="https://github.com/zombi3slayz/qdisplay/issues/new/choose" rel="noopener">Device test report</a> issue template.</p>
+</section>
+
+</main>
+<footer class="foot">
+<div class="wrap">
+<p>QDisplay is an independent, open-source community project (code: Apache-2.0, catalog data: CC0). It is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. Developer Mode is used at your own risk; check Meta's current terms.</p>
+<p><a href="https://github.com/zombi3slayz/qdisplay" rel="noopener">GitHub</a> · <a href="https://github.com/zombi3slayz/qdisplay/blob/main/ROADMAP.md" rel="noopener">Roadmap</a> · <a href="https://github.com/zombi3slayz/qdisplay/discussions" rel="noopener">Discussions</a> · <a href="https://discord.gg/S5PHkpyuFU" rel="noopener">Discord</a> · <a href="https://github.com/zombi3slayz/qdisplay/blob/main/SECURITY.md" rel="noopener">Security</a></p>
+<p class="muted">This site is static: no cookies, no analytics, no third-party scripts or fonts.</p>
+</div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

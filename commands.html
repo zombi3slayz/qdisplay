@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command reference · QDisplay</title>
+<meta name="description" content="Copy-paste adb and companion commands for QDisplay: sideloading, launching, Team link broadcasts, wireless adb and companion flags.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script>(function(){try{var t=localStorage.getItem("qd-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}})();</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<div class="wrap bar">
+<a class="brand" href="index.html"><img src="favicon.svg" alt="" width="28" height="28"><span>QDisplay</span></a>
+<nav aria-label="Main"><a href="index.html">Home</a><a href="docs.html">Docs</a><a href="commands.html" aria-current="page">Commands</a><a href="forum.html">Forum</a><a href="https://github.com/zombi3slayz/qdisplay" rel="noopener">GitHub</a></nav>
+<button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark and light theme" title="Toggle theme">◐</button>
+</div>
+</header>
+<main id="main" class="wrap">
+
+<section class="hero small">
+<h1>Command reference</h1>
+<p class="lead">Copy-paste adb and companion commands. Everything here exists in the app manifest or code. Commands are grouped by whether they work in the published v0.2.0 app (<span class="badge now">Available now (v0.2.0)</span>) or need the unreleased v0.3.0 (<span class="badge next">Coming in the next release</span>). Ideas that do not exist yet are listed at the bottom as <span class="badge plan">Planned</span>.</p>
+</section>
+
+<div class="toc" aria-label="On this page"><strong>On this page</strong>
+<a href="#prereq">Setup</a><a href="#install">Install</a><a href="#launch">Launch and modes</a><a href="#wireless-adb">Wireless adb</a><a href="#teamlink">Team link</a><a href="#companion-flags">Companion flags</a><a href="#planned">Planned</a></div>
+
+<section id="prereq">
+<h2>Setup</h2>
+<p>Package name: <code>io.github.zombi3slayz.qdisplay</code>. With one headset connected, adb picks it automatically. With several, add <code>-s &lt;device&gt;</code> after <code>adb</code>. Keep your device serial and IP address private when sharing output.</p>
+<pre class="cmd"><code>adb devices</code></pre>
+</section>
+
+<section id="install">
+<h2>Sideload, update, remove <span class="badge now">Available now (v0.2.0)</span></h2>
+<p><code>-r</code> reinstalls and keeps your settings, so it works for both first install and upgrades (same signing key).</p>
+<pre class="cmd"><code>adb install -r artifacts/qdisplay-0.2.0-debug.apk</code></pre>
+<p>Remove it completely:</p>
+<pre class="cmd"><code>adb uninstall io.github.zombi3slayz.qdisplay</code></pre>
+<p>Stop it if it is misbehaving:</p>
+<pre class="cmd"><code>adb shell am force-stop io.github.zombi3slayz.qdisplay</code></pre>
+</section>
+
+<section id="launch">
+<h2>Launch the app and force a mode <span class="badge now">Available now (v0.2.0)</span></h2>
+<p>These are the only activities you can start from adb. The manifest exports two: the home screen and the Monitor mode entry. Settings and the Input test screen are internal and not exported.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Target</th><th>Command</th></tr></thead>
+<tbody>
+<tr><td>Home screen</td><td><code>adb shell am start -n io.github.zombi3slayz.qdisplay/.HomeActivity</code></td></tr>
+<tr><td>Monitor mode (preview screen)</td><td><code>adb shell am start -a io.github.zombi3slayz.qdisplay.MONITOR</code></td></tr>
+</tbody></table></div>
+<h3>Home screen</h3>
+<pre class="cmd"><code>adb shell am start -n io.github.zombi3slayz.qdisplay/.HomeActivity</code></pre>
+<h3>Force Monitor mode</h3>
+<p>Opens the Monitor mode screen directly. Today this is the preview described under <a href="docs.html#wired-wireless">wired vs wireless</a>.</p>
+<pre class="cmd"><code>adb shell am start -a io.github.zombi3slayz.qdisplay.MONITOR</code></pre>
+<h3>Launch Home but skip the startup action</h3>
+<p>Skips the "default mode on open" and auto-launch settings for this launch. Extras are read when the screen is created, so force-stop first if it is already running.</p>
+<pre class="cmd"><code>adb shell am force-stop io.github.zombi3slayz.qdisplay
+adb shell am start -n io.github.zombi3slayz.qdisplay/.HomeActivity --ez no_startup true</code></pre>
+<h3>Launch Home and skip the first-run tutorial <span class="badge next">Coming in the next release</span></h3>
+<p>Useful for repeatable tests in v0.3.0.</p>
+<pre class="cmd"><code>adb shell am force-stop io.github.zombi3slayz.qdisplay
+adb shell am start -n io.github.zombi3slayz.qdisplay/.HomeActivity --ez no_tutorial true --ez no_startup true</code></pre>
+<h3>Launch like the headset's own launcher would</h3>
+<pre class="cmd"><code>adb shell monkey -p io.github.zombi3slayz.qdisplay -c android.intent.category.LAUNCHER 1</code></pre>
+</section>
+
+<section id="wireless-adb">
+<h2>Wireless adb (port 5555) <span class="badge now">Available now (v0.2.0)</span></h2>
+<p>Lets your PC manage the headset over Wi-Fi. Do the first step once with USB connected. Both devices must be on the same network. The setting resets when the headset reboots, so repeat the first step after a restart.</p>
+<pre class="cmd"><code>adb tcpip 5555</code></pre>
+<p>Find the headset's IP in the headset's Wi-Fi settings, then connect and check. Replace the placeholder with your own address and do not post it publicly.</p>
+<pre class="cmd"><code>adb connect &lt;headset-ip&gt;:5555
+adb devices</code></pre>
+<p>To go back to USB:</p>
+<pre class="cmd"><code>adb disconnect &lt;headset-ip&gt;:5555
+adb usb</code></pre>
+<p>If you use Wireless debugging with a pairing code instead, the pairing step is <code>adb pair &lt;ip&gt;:&lt;pairing-port&gt; &lt;code&gt;</code>, followed by <code>adb connect</code> to the address the headset shows.</p>
+</section>
+
+<section id="teamlink">
+<h2>Team link broadcasts <span class="badge next">Coming in the next release</span></h2>
+<p>Requires v0.3.0. The receiver is exported so adb can reach it; always pass <code>-p io.github.zombi3slayz.qdisplay</code> so the broadcast goes only to QDisplay. These work even when Developer options are hidden. See <a href="docs.html#team-link">Team link</a> for what it does.</p>
+<h3>Write one status snapshot</h3>
+<p>Writes <code>status.json</code> once. Works with Team link off and never starts continuous logging.</p>
+<pre class="cmd"><code>adb shell am broadcast -a io.github.zombi3slayz.qdisplay.TEAMLINK_SNAPSHOT -p io.github.zombi3slayz.qdisplay</code></pre>
+<h3>Turn Team link on</h3>
+<pre class="cmd"><code>adb shell am broadcast -a io.github.zombi3slayz.qdisplay.TEAMLINK_ON -p io.github.zombi3slayz.qdisplay</code></pre>
+<h3>Turn Team link off</h3>
+<pre class="cmd"><code>adb shell am broadcast -a io.github.zombi3slayz.qdisplay.TEAMLINK_OFF -p io.github.zombi3slayz.qdisplay</code></pre>
+<h3>Read what it wrote</h3>
+<pre class="cmd"><code>adb pull /sdcard/Android/data/io.github.zombi3slayz.qdisplay/files/teamlink/status.json
+adb pull /sdcard/Android/data/io.github.zombi3slayz.qdisplay/files/teamlink/events.log</code></pre>
+<p>Review these files before sharing them. Screenshot of the current 2D view:</p>
+<pre class="cmd"><code>adb exec-out screencap -p &gt; screen.png</code></pre>
+</section>
+
+<section id="companion-flags">
+<h2>Companion app flags <span class="badge next">Coming in the next release</span></h2>
+<p>Run from a checkout of the repository that contains the companion (Python 3.9+). On Windows use <code>python companion\app\qdisplay_companion.py</code>.</p>
+<pre class="cmd"><code>python3 companion/app/qdisplay_companion.py</code></pre>
+<h3>--mock: try it with no headset</h3>
+<p>Uses a built-in fake Quest 2. Good for a first look and for running the tests.</p>
+<pre class="cmd"><code>python3 companion/app/qdisplay_companion.py --mock</code></pre>
+<h3>--summary: print the latest session summary and exit</h3>
+<p>Prints the newest <code>session.md</code> from <code>~/QDisplay/sessions/</code> (device, live state, last inputs, errors, crash).</p>
+<pre class="cmd"><code>python3 companion/app/qdisplay_companion.py --summary</code></pre>
+<h3>All options</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>--mock</code></td><td>Fake headset, no hardware needed.</td></tr>
+<tr><td><code>--summary</code></td><td>Print the latest session summary and exit.</td></tr>
+<tr><td><code>--adb PATH</code></td><td>Path to adb (otherwise <code>$QDISPLAY_ADB</code>, PATH, SideQuest, Android SDK, Homebrew).</td></tr>
+<tr><td><code>--port N</code></td><td>Port on 127.0.0.1 (default: any free port).</td></tr>
+<tr><td><code>--no-browser</code></td><td>Do not open a browser.</td></tr>
+<tr><td><code>--home DIR</code></td><td>Data folder (default <code>~/QDisplay</code>, or <code>$QDISPLAY_HOME</code>).</td></tr>
+<tr><td><code>--no-screens</code></td><td>Do not capture screenshots.</td></tr>
+<tr><td><code>--screen-interval S</code></td><td>Seconds between screenshots (default 5).</td></tr>
+<tr><td><code>--live-interval S</code></td><td>Seconds between status polls (default 2).</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="planned">
+<h2>Planned (does not exist yet) <span class="badge plan">Planned</span></h2>
+<p>These are things people ask for. They are <strong>not</strong> in the code, so there is no command to run yet. Please do not rely on guesses you find elsewhere.</p>
+<ul>
+<li><strong>Force monitor mode with a chosen source</strong> (wireless or wired HDMI) or with a size, distance or curve from adb. The <code>MONITOR</code> action opens the preview screen only and takes no options.</li>
+<li><strong>Start a real stream</strong> from adb. The streaming engine is not built yet.</li>
+<li><strong>Open Settings or a specific section directly</strong> from adb. Those screens are not exported.</li>
+<li><strong>Open on boot</strong> as an off-by-default option (no system app swap).</li>
+<li><strong>Store and default-apps bundle</strong>: install the recommended apps in one step.</li>
+</ul>
+<p>See the <a href="https://github.com/zombi3slayz/qdisplay/blob/main/ROADMAP.md" rel="noopener">roadmap</a> for the plan, and suggest what you need under <a href="https://github.com/zombi3slayz/qdisplay/discussions/categories/ideas" rel="noopener">Ideas</a>.</p>
+<div class="note warn">There are no commands here for flashing firmware, unlocking a bootloader or changing system partitions, and there never will be.</div>
+</section>
+
+</main>
+<footer class="foot">
+<div class="wrap">
+<p>QDisplay is an independent, open-source community project (code: Apache-2.0, catalog data: CC0). It is not affiliated with, endorsed by, or sponsored by Meta Platforms, Inc. Developer Mode is used at your own risk; check Meta's current terms.</p>
+<p><a href="https://github.com/zombi3slayz/qdisplay" rel="noopener">GitHub</a> · <a href="https://github.com/zombi3slayz/qdisplay/blob/main/ROADMAP.md" rel="noopener">Roadmap</a> · <a href="https://github.com/zombi3slayz/qdisplay/discussions" rel="noopener">Discussions</a> · <a href="https://discord.gg/S5PHkpyuFU" rel="noopener">Discord</a> · <a href="https://github.com/zombi3slayz/qdisplay/blob/main/SECURITY.md" rel="noopener">Security</a></p>
+<p class="muted">This site is static: no cookies, no analytics, no third-party scripts or fonts.</p>
+</div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
