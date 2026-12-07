@@ -35,7 +35,7 @@ class ProtocolTests(unittest.TestCase):
             P.unpack_header(bad)
 
     def test_error_codes_are_the_closed_set(self):
-        self.assertEqual(set(P.ERROR_CODES), {"version", "busy", "codec", "internal"})
+        self.assertEqual(set(P.ERROR_CODES), {"version", "busy", "unsupported_codec", "auth_required", "bad_message"})
         msg = P.error_message(P.ERROR_BUSY, "x")
         hdr = P.unpack_header(msg)
         self.assertEqual(hdr.type, P.CONTROL)
@@ -63,6 +63,39 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(len(P.validate_config_boundaries(bad)), 1)
         self.assertEqual(len(P.validate_config_boundaries([(P.CONFIG, 0)])), 1)
 
+    def test_force_idr_is_a_capability_and_omitted_for_stub_and_ffmpeg_pipe(self):
+        self.assertFalse(P.force_idr_capability("stub"))
+        self.assertFalse(P.force_idr_capability("ffmpeg-pipe"))
+        self.assertFalse(P.force_idr_capability("ffmpeg"))
+        self.assertTrue(P.force_idr_capability("gstreamer"))
+        self.assertEqual(P.config_features(force_idr=False), [])
+        self.assertEqual(P.config_features(force_idr=True), ["force_idr"])
+        stub_cfg = P.config_payload(session="s1", force_idr=False)
+        self.assertNotIn("features", stub_cfg)
+        self.assertEqual(stub_cfg["input"], False)
+        gst_cfg = P.config_payload(session="s1", force_idr=True)
+        self.assertEqual(gst_cfg["features"], ["force_idr"])
+
+    def test_keyframe_ack_set_bitrate_and_bad_message_helpers(self):
+        ack = P.keyframe_ack_message("decoder-restart", 42_000)
+        self.assertEqual(P.unpack_header(ack).type, P.CONTROL)
+        self.assertEqual(P.parse_control(ack[16:]), {"type": "keyframe_ack", "reason": "decoder-restart", "pts_us": 42000})
+        self.assertEqual(P.parse_keyframe_ack(P.parse_control(ack[16:])), ("decoder-restart", 42000))
+        hint = P.parse_set_bitrate({"type": "set_bitrate", "kbps": 8000, "dropped": 3})
+        self.assertEqual(hint, {"kbps": 8000, "requested_kbps": 8000, "dropped": 3})
+        clamped = P.parse_set_bitrate({"type": "set_bitrate", "kbps": 999_999})
+        self.assertEqual(clamped["kbps"], P.BITRATE_MAX_KBPS)
+        clamped_lo = P.apply_bitrate_hint(10)
+        self.assertEqual(clamped_lo["kbps"], P.BITRATE_MIN_KBPS)
+        with self.assertRaises(P.QdmpError) as cm:
+            P.parse_control(b"not-json")
+        self.assertEqual(cm.exception.code, P.ERROR_BAD_MESSAGE)
+        with self.assertRaises(P.QdmpError) as cm:
+            P.unpack_header(b"XX" + P.pack_message(P.CONFIG, b"{}")[2:])
+        self.assertEqual(cm.exception.code, P.ERROR_BAD_MESSAGE)
+        busy = json.loads(P.error_message(P.ERROR_BUSY, "another headset is already streaming")[16:])
+        self.assertEqual(busy, {"type": "error", "code": "busy", "message": "another headset is already streaming"})
+
 
 class SenderTests(TempCase):
     def test_sender_stub_records_lifecycle(self):
@@ -77,6 +110,34 @@ class SenderTests(TempCase):
         stub.stop()
         self.assertFalse(stub.is_running())
         self.assertTrue(notes)
+
+    def test_stub_never_advertises_force_idr_and_handles_control_hints(self):
+        stub = VideoSenderStub()
+        # even if a caller asks for force_idr or a gstreamer backend, the stub pins it off
+        stub.start(SenderConfig(backend="gstreamer", force_idr=True, bitrate_kbps=20000))
+        self.assertFalse(stub.config.force_idr)
+        self.assertEqual(stub.config.backend, "stub")
+        advertised = stub.advertised_config()
+        self.assertNotIn("features", advertised)
+        self.assertNotIn("force_idr", json.dumps(advertised))
+        # ffmpeg-pipe path is also incapable
+        pipe = SenderConfig(backend="ffmpeg-pipe", force_idr=True)
+        self.assertFalse(pipe.force_idr)
+        self.assertFalse(P.force_idr_capability(pipe.backend))
+        # inbound controls
+        self.assertIsNone(stub.handle_control({"type": "keyframe", "reason": "decoder-restart"}))
+        self.assertEqual(stub.keyframe_requests, ["decoder-restart"])
+        self.assertIsNone(stub.handle_control({"type": "keyframe_ack", "reason": "decoder-restart", "pts_us": 99}))
+        self.assertEqual(stub.keyframe_acks, [("decoder-restart", 99)])
+        self.assertIsNone(stub.handle_control({"type": "set_bitrate", "kbps": 5000, "dropped": 2}))
+        self.assertEqual(stub.config.bitrate_kbps, 5000)
+        self.assertEqual(stub.bitrate_hints[0]["dropped"], 2)
+        # over-range hint is clamped
+        stub.handle_control({"type": "set_bitrate", "kbps": 1})
+        self.assertEqual(stub.config.bitrate_kbps, P.BITRATE_MIN_KBPS)
+        pong = stub.handle_control({"type": "ping", "t_us": 7})
+        self.assertEqual(pong, {"type": "pong", "t_us": 7})
+        self.assertIsNone(stub.handle_control({"type": "unknown_future"}))
 
     def test_second_client_gets_busy_and_first_keeps_the_session(self):
         gate = SessionGate()

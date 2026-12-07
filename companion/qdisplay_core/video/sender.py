@@ -16,7 +16,10 @@ A later implementation should:
   (see :func:`qdisplay_core.video.protocol.validate_config_boundaries`).
 * Use PTS in microseconds on a monotonic clock (the headset feeds it to
   MediaCodec as the presentation time; audio sync arrives with QDMP v2).
-* Handle CONTROL ping/pong, keyframe requests, set_screen, theme, hud, bye.
+* Handle CONTROL ping/pong, keyframe requests, keyframe_ack, set_bitrate hints,
+  set_screen, theme, hud, bye.
+* Advertise ``CONFIG.features: ["force_idr"]`` only when the encoder can force
+  an IDR within 100 ms (not the stub, not an ffmpeg pipe).
 * Leave INPUT (0x20) off in milestone 1.
 
 The Monitor headset app is always the TCP *client*; this process is the
@@ -36,7 +39,11 @@ from qdisplay_core.video.protocol import (
     DISCOVERY_UDP_PORT,
     ERROR_BUSY,
     TCP_PORT,
+    config_payload,
     error_message,
+    force_idr_capability,
+    parse_keyframe_ack,
+    parse_set_bitrate,
 )
 from qdisplay_core.video.reverse import ensure_adb_reverse
 
@@ -56,6 +63,16 @@ class SenderConfig:
     serial: str | None = None
     name: str = "QDisplay Companion"  # human-readable; no serials or account ids
     auth: str = "none"  # "none" in v1; PIN + TLS-PSK arrives in M3
+    backend: str = "stub"  # stub | ffmpeg-pipe | gstreamer
+    force_idr: bool | None = None  # None: derived from backend; never True for stub / ffmpeg-pipe
+
+    def __post_init__(self) -> None:
+        capable = force_idr_capability(self.backend)
+        if self.force_idr is None:
+            self.force_idr = capable
+        elif self.force_idr and not capable:
+            # A backend that cannot meet the 100 ms budget must not advertise it.
+            self.force_idr = False
 
 
 class VideoSender(Protocol):
@@ -87,8 +104,8 @@ class SessionGate:
         """Returns ``(True, None)`` if ``peer`` is now the active client, else ``(False, busy_message_bytes)``.
 
         The caller sends the bytes to the rejected client and closes it; the
-        active session is untouched. (the v1 draft of docs/qdmp-protocol.md said a new HELLO
-        replaces the old session; the lead's answer for M1 is one client + busy.)
+        active session is untouched. Call this only when the new client has
+        sent HELLO: a probe TCP connect with no HELLO is not a second client.
         """
         if self.active is None or self.active == peer:
             self.active = peer
@@ -102,7 +119,12 @@ class SessionGate:
 
 @dataclass
 class VideoSenderStub:
-    """Placeholder used until the product encoder is implemented."""
+    """Placeholder used until the product encoder is implemented.
+
+    Cannot force an IDR within 100 ms, so CONFIG never advertises ``force_idr``
+    (same rule as an ffmpeg-pipe sender). Inbound ``set_bitrate`` and
+    ``keyframe_ack`` are recorded; a ``keyframe`` request is noted but not acked.
+    """
 
     started: bool = False
     config: SenderConfig | None = None
@@ -110,8 +132,16 @@ class VideoSenderStub:
     log: Callable[[str], None] | None = None
     runner: object | None = None  # guarded adb runner, only needed for adb_reverse
     reverse_added: bool | None = None
+    keyframe_requests: list[str] = field(default_factory=list)
+    keyframe_acks: list[tuple[str, int]] = field(default_factory=list)
+    bitrate_hints: list[dict] = field(default_factory=list)
+    session_id: str = "stub-session"
 
     def start(self, config: SenderConfig) -> None:
+        # The stub encoder cannot force an IDR; pin the flag off even if a caller set it.
+        if config.backend in ("", "gstreamer"):
+            config.backend = "stub"
+        config.force_idr = force_idr_capability(config.backend)
         self.config = config
         self.started = True
         if config.adb_reverse and self.runner is not None:
@@ -133,6 +163,44 @@ class VideoSenderStub:
 
     def send_control(self, message: dict) -> None:
         self.controls.append(dict(message))
+
+    def advertised_config(self) -> dict:
+        """CONFIG JSON this stub would send. ``force_idr`` is never included."""
+        c = self.config or SenderConfig()
+        return config_payload(
+            codec=c.codec if c.codec != "auto" else "h264",
+            width=c.width,
+            height=c.height,
+            fps=c.fps,
+            bitrate_kbps=c.bitrate_kbps,
+            session=self.session_id,
+            auth=c.auth,
+            force_idr=bool(c.force_idr),
+        )
+
+    def handle_control(self, message: dict) -> dict | None:
+        """Apply an inbound CONTROL from the headset. Unknown types are ignored.
+
+        Returns an optional outbound CONTROL (for example a ``pong``). A
+        ``keyframe`` request is recorded but not acked: this stub cannot force
+        an IDR. A ``set_bitrate`` hint is clamped and stored on the config.
+        """
+        typ = message.get("type")
+        if typ == "set_bitrate":
+            hint = parse_set_bitrate(message)
+            self.bitrate_hints.append(hint)
+            if self.config is not None:
+                self.config.bitrate_kbps = int(hint["kbps"])
+            return None
+        if typ == "keyframe_ack":
+            self.keyframe_acks.append(parse_keyframe_ack(message))
+            return None
+        if typ == "keyframe":
+            self.keyframe_requests.append(str(message.get("reason") or ""))
+            return None
+        if typ == "ping":
+            return {"type": "pong", "t_us": message.get("t_us")}
+        return None
 
     def describe(self) -> str:
         if not self.started or not self.config:

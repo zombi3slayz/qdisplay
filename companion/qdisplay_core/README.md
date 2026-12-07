@@ -148,11 +148,14 @@ The wire format is **QDMP**; the canonical spec is [`docs/qdmp-protocol.md`](../
 * The PC is the TCP server (47800; UDP discovery 47801; mDNS `_qdmp._tcp` with TXT `version`, `port`, `name`, `codecs`, `auth`).
   `announce_payload` and `mdns_txt` build them; the name is human readable and carries no serial or account id.
 * **One client at a time.** A second client gets `CONTROL {"type":"error","code":"busy"}` and is closed
-  (`SessionGate`). Error codes are the closed set `version`, `busy`, `codec`, `internal`.
+  (`SessionGate`). Error codes are the closed set `version`, `busy`, `unsupported_codec`, `auth_required`, `bad_message`.
 * **`adb reverse` for USB is owned by the companion** and is idempotent: `ensure_adb_reverse` checks `adb reverse --list`
   first, so it is safe even if a standalone sender (`qdmp_sender.py --adb-reverse`) set it already.
 * **CONFIG changes only at an IDR boundary**, followed immediately by `VIDEO_CONFIG` and an IDR frame
-  (`validate_config_boundaries` checks a stream against the rule).
+  (`validate_config_boundaries` checks a stream against the rule). `CONFIG.features` may include
+  `force_idr` **only** when the encoder can force an IDR within 100 ms; the stub and an ffmpeg-pipe
+  path (including `qdmp_sender.py`) must leave it off (`force_idr_capability`). The headset may send
+  `keyframe_ack` and `set_bitrate` hints; helpers parse and clamp them.
 * PTS is microseconds on a monotonic clock and is used as the MediaCodec presentation time (A/V sync lands with v2).
 * INPUT (0x20) stays off in milestone 1 (settings schema in milestone 2). Audio is QDMP v2 on the same socket, types
   0x30-0x3F. PIN + TLS-PSK arrives in milestone 3; secrets stay in the Monitor app's private storage and never appear in exports.
