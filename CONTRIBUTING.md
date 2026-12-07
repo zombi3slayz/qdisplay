@@ -4,6 +4,8 @@ Thanks for helping build a safer, more useful standalone display environment
 for Meta Quest. Please read this guide and the [Code of Conduct](CODE_OF_CONDUCT.md)
 before you open a pull request.
 
+Questions or ideas? Chat with the community on the [QDisplay Discord server](https://discord.gg/S5PHkpyuFU).
+
 ## Safety rules
 
 These are not optional:

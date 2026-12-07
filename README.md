@@ -1,5 +1,7 @@
 # QDisplay
 
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/S5PHkpyuFU)
+
 A custom home screen and standalone display environment for [Meta Quest](https://www.meta.com/quest/) headsets. The goal is to make a Quest 2 feel like a wearable, controller-optional computer monitor — while leaving stock VR apps and a clean uninstall path in place.
 
 **Suggested GitHub repository name:** `qdisplay` (this repo is intended to be **public**).
@@ -117,8 +119,12 @@ Open **QDisplay** from Library → Unknown Sources. A test checklist is in [docs
 - **Code** (apps, companion, scripts, and project documentation unless noted otherwise): [Apache License 2.0](LICENSE).
 - **Catalog data** (schema, examples, and listings under `catalog/`): [CC0 1.0 Universal](catalog/LICENSE).
 
+## Community
+
+Join the [QDisplay Discord server](https://discord.gg/S5PHkpyuFU) to ask questions, share setups, report bugs, and follow development.
+
 ## Affiliation and project channels
 
 QDisplay is an independent community project. It is not affiliated with Meta, Microsoft, Sony, or SideQuest.
 
-Official QDisplay social accounts, when they exist, are **managed by AI assistants (bots)**. Treat them as project channels, not as a personal account. Human maintainers remain responsible for this repository and for releases.
+Official QDisplay social accounts and the Discord server are **managed by AI assistants (bots)**. Treat them as project channels, not as a personal account. Human maintainers remain responsible for this repository and for releases.
