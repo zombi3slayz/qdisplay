@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import urllib.error
@@ -30,7 +31,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-USER_TZ = "America/New_York"
 API_VERSION = "2022-11-28"
 USER_AGENT = "qdisplay-teamlink-reader"
 
@@ -61,7 +61,29 @@ def parse_gist_id(raw: str) -> str:
 
 
 def _gh_bin() -> str | None:
-    return shutil.which("gh") or shutil.which("gh.exe")
+    """Find the GitHub CLI: PATH first, then common install spots (a GUI-launched or
+    just-installed shell often lacks Homebrew's / the Windows installer's PATH entry)."""
+    found = shutil.which("gh") or shutil.which("gh.exe")
+    if found:
+        return found
+    cands: list[Path] = []
+    if sys.platform == "darwin":
+        cands = [Path("/opt/homebrew/bin/gh"), Path("/usr/local/bin/gh")]
+    elif os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+            if base:
+                cands += [Path(base) / "GitHub CLI" / "gh.exe", Path(base) / "Programs" / "GitHub CLI" / "gh.exe"]
+    for cand in cands:
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+def _no_window() -> dict[str, Any]:
+    kw: dict[str, Any] = {"stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return kw
 
 
 def _token() -> str | None:
@@ -69,6 +91,24 @@ def _token() -> str | None:
     if tok:
         tok = tok.strip()
     return tok or None
+
+
+def urlopen_checked(req: "urllib.request.Request", timeout: float = 60):
+    """urllib.request.urlopen with a macOS fix: python.org builds of Python ship without
+    CA certificates until 'Install Certificates.command' is run, which gives
+    CERTIFICATE_VERIFY_FAILED. On macOS retry once with the system bundle."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if sys.platform == "darwin" and isinstance(reason, ssl.SSLCertVerificationError) \
+                and os.path.isfile("/etc/ssl/cert.pem"):
+            sys.stderr.write(
+                "note: Python could not verify GitHub's certificate. Using /etc/ssl/cert.pem instead. "
+                "To fix this permanently run 'Install Certificates.command' in /Applications/Python 3.x/.\n")
+            ctx = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+        raise
 
 
 def fetch_gist(gist_id: str) -> dict[str, Any]:
@@ -81,6 +121,7 @@ def fetch_gist(gist_id: str) -> dict[str, Any]:
                 stderr=subprocess.PIPE,
                 timeout=60,
                 env={**os.environ, "GH_PROMPT_DISABLED": "1"},
+                **_no_window(),
             )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeError("gh api timed out") from exc
@@ -104,7 +145,7 @@ def fetch_gist(gist_id: str) -> dict[str, Any]:
         headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urlopen_checked(req, 60) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
         detail = _scrub(exc.read().decode("utf-8", "replace")[:400])
@@ -134,7 +175,7 @@ def _fetch_raw(url: str) -> str:
     if token:
         headers["Authorization"] = "Bearer " + token
     req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with urlopen_checked(req, 60) as resp:
         return resp.read().decode("utf-8", "replace")
 
 
@@ -178,14 +219,12 @@ def fmt_time(value: str | None) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     utc = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    try:
-        from zoneinfo import ZoneInfo
-
-        local = dt.astimezone(ZoneInfo(USER_TZ))
-        local_s = local.strftime("%Y-%m-%d %I:%M:%S %p") + f" ({USER_TZ})"
-        return f"{local_s}  /  {utc}"
-    except Exception:
-        return utc + " (UTC)"
+    # The machine's own zone: no tzdata package needed (Windows has no system tz database).
+    local = dt.astimezone()
+    off = local.strftime("%z")
+    tag = ", ".join(x for x in (local.tzname() or "", f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else "") if x)
+    local_s = local.strftime("%Y-%m-%d %I:%M:%S %p") + (f" ({tag})" if tag else "")
+    return f"{local_s}  /  {utc}"
 
 
 def print_summary(gist: dict[str, Any], saved_dir: Path, screenshot_path: Path | None) -> None:
@@ -306,7 +345,8 @@ def save_files(gist: dict[str, Any], out_dir: Path) -> Path | None:
         content = file_content(gist, name)
         if content is None:
             continue
-        (out_dir / name).write_text(content, encoding="utf-8")
+        with open(out_dir / name, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(content)
     b64 = file_content(gist, "screenshot.b64")
     png = decode_screenshot(b64)
     if png:
@@ -332,7 +372,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
     args = parse_args(argv)

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="qd-token" content="__QD_TOKEN__">
+<title>QDisplay Companion</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">◧</span> QDisplay <b>Companion</b> <small>v__QD_VERSION__</small></div>
+  <div class="chips">
+    <span id="chip-mock" class="chip warn" hidden>MOCK DATA</span>
+    <span id="chip-adb" class="chip">adb …</span>
+    <span id="chip-dev" class="chip">no headset</span>
+    <span id="chip-live" class="chip">live …</span>
+  </div>
+  <button id="theme-btn" class="btn ghost" title="Switch dark / light theme">Theme: dark</button>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Panels">
+  <button role="tab" data-tab="device" class="active">Device</button>
+  <button role="tab" data-tab="install">Install</button>
+  <button role="tab" data-tab="live">Live</button>
+  <button role="tab" data-tab="screen">Screen</button>
+  <button role="tab" data-tab="teamlink">Team link</button>
+  <button role="tab" data-tab="session">Session logs</button>
+</nav>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<main>
+<!-- DEVICE -->
+<section id="tab-device" class="panel active">
+  <div class="grid two">
+    <div class="card">
+      <h2>adb</h2>
+      <p id="adb-line" class="muted">…</p>
+      <div class="row">
+        <input id="adb-path" type="text" placeholder="Path to adb (optional)" aria-label="adb path">
+        <button id="adb-set" class="btn">Use this adb</button>
+      </div>
+      <details><summary>Where I look for adb</summary><ul id="adb-cands" class="plain"></ul></details>
+    </div>
+    <div class="card">
+      <h2>Connected devices</h2>
+      <p id="dev-error" class="msg danger" hidden></p>
+      <ul id="dev-list" class="plain devs"></ul>
+      <button id="dev-refresh" class="btn ghost">Refresh</button>
+      <p class="muted small">Serial numbers are shown as the last 4 characters only. If a headset says <em>unauthorized</em>, put it on and accept the USB debugging prompt.</p>
+    </div>
+    <div class="card">
+      <h2>Selected headset</h2>
+      <dl id="dev-info" class="kv"></dl>
+    </div>
+    <div class="card">
+      <h2>Wi-Fi ADB</h2>
+      <p class="muted small">Plug the headset in over USB once, then switch it to Wi-Fi. Both PC and headset must be on the same network.</p>
+      <ol class="steps small">
+        <li><button id="w-ip" class="btn ghost">Find headset IP</button> <span id="w-ip-out" class="mono"></span></li>
+        <li><button id="w-tcpip" class="btn">Switch to Wi-Fi mode (adb tcpip 5555)</button></li>
+        <li><div class="row"><input id="w-addr" type="text" placeholder="192.168.1.50" aria-label="Headset IP"><button id="w-connect" class="btn">Connect</button><button id="w-disc" class="btn ghost">Disconnect</button></div></li>
+      </ol>
+      <details><summary>Wireless debugging pairing (Android 11+ style)</summary>
+        <div class="row"><input id="p-addr" type="text" placeholder="IP:PORT from the pairing dialog" aria-label="Pairing address"><input id="p-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" aria-label="Pairing code"><button id="p-go" class="btn">Pair</button></div>
+      </details>
+      <pre id="w-out" class="out" hidden></pre>
+    </div>
+  </div>
+</section>
+
+<!-- INSTALL -->
+<section id="tab-install" class="panel">
+  <div class="grid two">
+    <div class="card">
+      <h2>Install or update</h2>
+      <p class="muted small">Runs <code>adb install -r</code>, which keeps the app's data.</p>
+      <label class="lbl" for="apk-folder">APK folder</label>
+      <div class="row"><input id="apk-folder" type="text"><button id="apk-list" class="btn ghost">List</button></div>
+      <ul id="apk-items" class="plain apks"></ul>
+      <div class="row">
+        <button id="apk-latest" class="btn primary">Install newest in folder</button>
+        <button id="apk-selected" class="btn">Install selected</button>
+      </div>
+      <label class="lbl" for="apk-file">…or choose an APK file</label>
+      <div class="row"><input id="apk-file" type="file" accept=".apk"><button id="apk-upload" class="btn">Install file</button></div>
+    </div>
+    <div class="card">
+      <h2>QDisplay on the headset</h2>
+      <p id="app-line" class="muted">…</p>
+      <div class="row wrap">
+        <button id="b-launch" class="btn primary">Launch QDisplay</button>
+        <button id="b-monitor" class="btn">Open Monitor mode</button>
+        <button id="b-stop" class="btn ghost">Force stop</button>
+      </div>
+      <p class="muted small">Monitor mode sends <code>am start -a io.github.zombi3slayz.qdisplay.MONITOR</code>.</p>
+      <hr>
+      <h3>Remove</h3>
+      <div class="row wrap">
+        <button id="b-clear" class="btn danger-o">Clear app data…</button>
+        <button id="b-uninstall" class="btn danger-o">Uninstall QDisplay…</button>
+      </div>
+      <p class="muted small">Uninstalling only removes <code>io.github.zombi3slayz.qdisplay</code>. Nothing else on the headset is changed. This app never flashes firmware or changes system settings.</p>
+      <pre id="inst-out" class="out" hidden></pre>
+    </div>
+  </div>
+</section>
+
+<!-- LIVE -->
+<section id="tab-live" class="panel">
+  <div class="grid two">
+    <div class="card">
+      <h2>Live app state</h2>
+      <div class="row wrap">
+        <label class="switch"><input id="live-toggle" type="checkbox" checked> <span>Live polling (Team link on)</span></label>
+        <button id="live-snap" class="btn ghost">Snapshot now</button>
+      </div>
+      <p id="live-msg" class="msg" hidden></p>
+      <dl id="live-kv" class="kv"></dl>
+    </div>
+    <div class="card">
+      <h2>Errors</h2>
+      <ul id="live-errors" class="plain"></ul>
+      <h3>Crash</h3>
+      <pre id="live-crash" class="out">(none)</pre>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Last inputs</h2>
+    <div class="scroll">
+    <table class="tbl"><thead><tr><th>Time</th><th>Source</th><th>Device</th><th>Key / gesture</th><th>Action</th></tr></thead><tbody id="inputs-body"></tbody></table>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Logcat</h2>
+    <div class="row wrap">
+      <label class="switch"><input id="lc-all" type="checkbox"> <span>All tags (noisy)</span></label>
+      <label class="switch"><input id="lc-pause" type="checkbox"> <span>Pause</span></label>
+      <input id="lc-filter" type="text" placeholder="Filter text…" aria-label="Filter logcat">
+      <button id="lc-clear" class="btn ghost">Clear view</button>
+      <span id="lc-mode" class="muted small"></span>
+    </div>
+    <pre id="lc-out" class="out log" tabindex="0"></pre>
+  </div>
+</section>
+
+<!-- SCREEN -->
+<section id="tab-screen" class="panel">
+  <div class="card">
+    <h2>Screen preview</h2>
+    <div class="row wrap">
+      <button id="s-now" class="btn primary">Capture now</button>
+      <label class="switch"><input id="s-auto" type="checkbox" checked> <span>Auto-refresh</span></label>
+      <button id="s-scrcpy" class="btn">Mirror with scrcpy</button>
+      <button id="s-scrcpy-stop" class="btn ghost" hidden>Stop scrcpy</button>
+      <span id="s-info" class="muted small"></span>
+    </div>
+    <p id="s-scrcpy-note" class="muted small"></p>
+    <div class="shot"><img id="s-img" alt="Latest headset screenshot" hidden><p id="s-none" class="muted">No screenshot yet.</p></div>
+    <p class="muted small"><code>adb screencap</code> shows the headset's 2D compositor, not the stereo VR view. It is saved as <code>screenshots/latest.png</code> in the session folder.</p>
+  </div>
+</section>
+
+<!-- TEAM LINK -->
+<section id="tab-teamlink" class="panel">
+  <div class="card">
+    <h2>Team link share</h2>
+    <p class="muted">Share this headset session with the team through one <strong>secret GitHub gist</strong> (unlisted, not private: anyone with the URL can read it). Delete it afterwards.</p>
+    <p id="tl-auth" class="msg" hidden></p>
+    <div class="row wrap">
+      <label class="lbl-inline">Where
+        <select id="tl-mode"><option value="gist">Secret gist</option><option value="local">Local folder only</option></select>
+      </label>
+      <label class="lbl-inline">Every
+        <select id="tl-int"><option>3</option><option selected>5</option><option>10</option><option>30</option></select> s
+      </label>
+      <label class="switch"><input id="tl-shots" type="checkbox" checked> <span>Include screenshots</span></label>
+    </div>
+    <div class="row wrap">
+      <button id="tl-start" class="btn primary">Start sharing</button>
+      <button id="tl-stop" class="btn">Stop sharing</button>
+      <button id="tl-del" class="btn danger-o">Delete gist…</button>
+    </div>
+    <dl id="tl-kv" class="kv"></dl>
+    <div id="tl-url-wrap" hidden>
+      <label class="lbl" for="tl-url">Gist URL (paste this to the team)</label>
+      <div class="row"><input id="tl-url" type="text" readonly><button id="tl-copy" class="btn">Copy</button></div>
+    </div>
+    <pre id="tl-msgs" class="out" hidden></pre>
+  </div>
+</section>
+
+<!-- SESSION -->
+<section id="tab-session" class="panel">
+  <div class="card">
+    <h2>This session</h2>
+    <dl id="ses-kv" class="kv"></dl>
+    <p class="muted small">Everything above is also written to plain files so a person (or a bot with shell access) can read it without this window:</p>
+    <pre id="ses-cmds" class="out"></pre>
+  </div>
+  <div class="card">
+    <h2>Files</h2>
+    <div class="row wrap">
+      <select id="f-name" aria-label="File">
+        <option>session.md</option><option>events.log</option><option>status.jsonl</option><option>logcat.txt</option><option>crash.txt</option><option>status.json</option>
+      </select>
+      <button id="f-load" class="btn">Load</button>
+      <label class="switch"><input id="f-auto" type="checkbox"> <span>Auto-refresh</span></label>
+    </div>
+    <pre id="f-out" class="out log" tabindex="0"></pre>
+  </div>
+</section>
+</main>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h3 id="confirm-title">Are you sure?</h3>
+    <p id="confirm-text" class="muted"></p>
+    <div class="row end">
+      <button value="cancel" class="btn ghost" id="confirm-cancel">Cancel</button>
+      <button value="ok" class="btn danger" id="confirm-ok">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<footer class="foot small muted">Listening on 127.0.0.1 only. Never flashes firmware or touches system settings. QDisplay is open source (Apache-2.0).</footer>
+<script src="/app.js"></script>
+</body>
+</html>

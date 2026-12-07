@@ -1,19 +1,23 @@
-# QDisplay companion (placeholder)
+# QDisplay companion
 
-**Status:** stub. The Windows and Linux companion is not implemented in
-this repository yet.
+PC-side tools for QDisplay, for **Linux (primary), macOS and Windows**. The
+code is Python 3.9+ with the standard library only.
 
-The companion is the PC-side management tool: it should make install,
-update, troubleshooting, and recovery easier than raw `adb`, and later
-it should host or launch the desktop stream for Monitor mode.
+| Folder | What it is | Status |
+|---|---|---|
+| [`app/`](app/) | **Desktop companion**: a local web dashboard (127.0.0.1) with device, install, live state and logcat, screen, Team link and always-on session logs | first draft, tested with `--mock` |
+| [`teamlink/`](teamlink/) | **Team link**: share a live headset session through one secret GitHub gist, plus a reader for it. The app imports this | working, tested with a real gist |
 
-A separate implementation may appear in a sibling project first. When
-it is ready, it should be merged into this directory so there is one
-public tree.
+Quick start: `python3 companion/app/qdisplay_companion.py` (Windows:
+`python companion\app\qdisplay_companion.py`). Add `--mock` to try it
+without a headset. The app writes everything to `~/QDisplay/sessions/`, which
+can be read with plain `cat` (see [app/README.md](app/README.md)).
+
+The rest of this file is the original scope for the full companion.
 
 ## Scope
 
-In, from the start, on **Windows and Linux**:
+In, from the start, on **Linux, macOS and Windows**:
 
 - Discover a headset over ADB (USB first, wireless ADB later)
 - Show a simple dashboard: model, connection, battery, software

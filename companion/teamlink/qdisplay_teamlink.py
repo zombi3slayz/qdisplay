@@ -23,16 +23,18 @@ import json
 import os
 import shutil
 import signal
+import ssl
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 PACKAGE = "io.github.zombi3slayz.qdisplay"
 REMOTE_DIR = f"/sdcard/Android/data/{PACKAGE}/files/teamlink"
@@ -69,7 +71,6 @@ REDACT_KEYS = {
     "ip_address",
     "ipv6",
 }
-USER_TZ = "America/New_York"
 
 # ---------------------------------------------------------------------------
 # Time helpers
@@ -84,18 +85,20 @@ def utc_stamp(dt: datetime | None = None) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
-def display_times(dt: datetime | None = None) -> tuple[str, str]:
-    """Return (UTC stamp, America/New_York label) for humans."""
-    dt = dt or utc_now()
-    utc = utc_stamp(dt)
-    try:
-        from zoneinfo import ZoneInfo
+def local_label(dt: datetime) -> str:
+    """The machine's own time zone (no tzdata needed, so it works on Windows)."""
+    local = dt.astimezone()
+    off = local.strftime("%z")
+    off_s = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else ""
+    zone = local.tzname() or ""
+    tag = ", ".join(x for x in (zone, off_s) if x)
+    return local.strftime("%Y-%m-%d %I:%M:%S %p") + (f" ({tag})" if tag else "")
 
-        local = dt.astimezone(ZoneInfo(USER_TZ))
-        local_s = local.strftime("%Y-%m-%d %I:%M:%S %p") + f" ({USER_TZ})"
-    except Exception:
-        local_s = utc + " (UTC; local zone unavailable)"
-    return utc, local_s
+
+def display_times(dt: datetime | None = None) -> tuple[str, str]:
+    """Return (UTC stamp, local-time label) for humans."""
+    dt = dt or utc_now()
+    return utc_stamp(dt), local_label(dt)
 
 
 # ---------------------------------------------------------------------------
@@ -297,72 +300,116 @@ def _windows() -> bool:
     return os.name == "nt"
 
 
-def find_adb(explicit: str | None = None) -> str | None:
-    if explicit:
-        path = Path(explicit).expanduser()
-        if path.is_dir():
-            name = "adb.exe" if _windows() else "adb"
-            path = path / name
-        if path.is_file():
-            return str(path)
-        sys.stderr.write(f"error: --adb is not an adb binary: {explicit}\n")
-        return None
+def _platform() -> str:
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
 
-    which = shutil.which("adb.exe" if _windows() else "adb") or shutil.which("adb")
-    if which:
-        return which
 
+def adb_candidates() -> list[Path]:
+    """Well-known adb locations (after PATH), per platform. Not all exist."""
     home = Path.home()
-    localapp = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
-    prog = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-    prog86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-    xdg = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
-    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-
+    plat = _platform()
+    adb_name = "adb.exe" if plat == "windows" else "adb"
     rel = Path("resources") / "app.asar.unpacked" / "build" / "platform-tools"
-    adb_name = "adb.exe" if _windows() else "adb"
-    candidates: list[Path] = []
+    android_home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    out: list[Path] = []
 
-    # SideQuest bundled platform-tools (Windows + Linux).
-    for root in (
-        localapp / "Programs" / "SideQuest",
-        localapp / "SideQuest",
-        prog / "SideQuest",
-        prog86 / "SideQuest",
-        Path("/opt/SideQuest"),
-        Path("/usr/share/sidequest"),
-        Path("/usr/lib/sidequest"),
-        home / ".local" / "share" / "SideQuest",
-        xdg / "SideQuest",
-        home / "SideQuest",
-        home / "Applications" / "SideQuest",
-        home / ".SideQuest",
-    ):
-        candidates.append(root / rel / adb_name)
+    if plat == "windows":
+        localapp = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+        roaming = Path(os.environ.get("APPDATA", home / "AppData" / "Roaming"))
+        # SideQuest copies its bundled adb here and runs it from here.
+        out.append(roaming / "SideQuest" / "platform-tools" / adb_name)
+        prog = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+        prog86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+        for root in (
+            localapp / "Programs" / "SideQuest",
+            localapp / "SideQuest",
+            prog / "SideQuest",
+            prog86 / "SideQuest",
+        ):
+            out.append(root / rel / adb_name)
+        # Versioned SideQuest folders (e.g. app-0.10.33).
+        for parent in (localapp / "sidequest", localapp / "SideQuest"):
+            if parent.is_dir():
+                out.extend(sorted(parent.glob("app-*/" + rel.as_posix() + "/" + adb_name)))
+        out.append(localapp / "Android" / "Sdk" / "platform-tools" / adb_name)
+    elif plat == "macos":
+        for app_root in (Path("/Applications"), home / "Applications"):
+            out.append(app_root / "SideQuest.app" / "Contents" / "Resources" / Path(*rel.parts[1:]) / adb_name)
+        out.extend(
+            [
+                Path("/opt/homebrew/bin") / adb_name,  # Apple Silicon Homebrew
+                Path("/usr/local/bin") / adb_name,  # Intel Homebrew
+                home / "Library" / "Android" / "sdk" / "platform-tools" / adb_name,
+                home / "Library" / "Android" / "Sdk" / "platform-tools" / adb_name,
+            ]
+        )
+    else:
+        xdg = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share"))
+        for root in (
+            Path("/opt/SideQuest"),
+            Path("/usr/share/sidequest"),
+            Path("/usr/lib/sidequest"),
+            home / ".local" / "share" / "SideQuest",
+            xdg / "SideQuest",
+            home / "SideQuest",
+            home / "Applications" / "SideQuest",
+            home / ".SideQuest",
+        ):
+            out.append(root / rel / adb_name)
+        out.append(home / "Android" / "Sdk" / "platform-tools" / adb_name)
+        out.append(Path("/usr/bin") / adb_name)
 
     if android_home:
-        candidates.append(Path(android_home) / "platform-tools" / adb_name)
-    candidates.extend(
-        [
-            home / "Android" / "Sdk" / "platform-tools" / adb_name,
-            localapp / "Android" / "Sdk" / "platform-tools" / adb_name,
-        ]
-    )
+        out.append(Path(android_home) / "platform-tools" / adb_name)
+    # Where a QDisplay installer / launcher may put its own platform-tools (last resort).
+    if plat == "windows":
+        out.append(Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local")) / "QDisplay" / "platform-tools" / adb_name)
+    else:
+        out.append(home / "QDisplay" / "platform-tools" / adb_name)
+    return out
 
-    for path in candidates:
+
+def _as_adb(value: str) -> str | None:
+    path = Path(value.strip().strip('"')).expanduser()
+    if path.is_dir():
+        path = path / ("adb.exe" if _platform() == "windows" else "adb")
+    return str(path) if path.is_file() else None
+
+
+def find_adb(explicit: str | None = None) -> str | None:
+    """Find adb. Order: --adb, $QDISPLAY_ADB, PATH, SideQuest, Android SDK, QDisplay's own platform-tools."""
+    adb_name = "adb.exe" if _platform() == "windows" else "adb"
+    if explicit:
+        found = _as_adb(explicit)
+        if found:
+            return found
+        sys.stderr.write(f"error: --adb is not an adb binary: {explicit}\n")
+        return None
+    env = os.environ.get("QDISPLAY_ADB", "").strip()
+    if env:
+        found = _as_adb(env)
+        if found:
+            return found
+        sys.stderr.write(f"warning: QDISPLAY_ADB is not an adb binary: {env}\n")
+    found = shutil.which(adb_name) or shutil.which("adb")
+    if found:
+        return found
+    for path in adb_candidates():
         if path.is_file():
             return str(path)
-
-    # Versioned SideQuest folders (e.g. app-0.10.33).
-    for parent in (localapp / "sidequest", localapp / "SideQuest"):
-        if parent.is_dir():
-            matches = sorted(parent.glob(f"app-*/{rel.as_posix()}/{adb_name}"))
-            # glob on Windows: use Path.glob with posix rel may fail; try both
-            if not matches:
-                matches = sorted(parent.glob("app-*/resources/app.asar.unpacked/build/platform-tools/" + adb_name))
-            if matches:
-                return str(matches[-1])
     return None
+
+
+def popen_kwargs(with_stdin: bool = False) -> dict[str, Any]:
+    """No console flash and no inherited stdin for child processes (matters on Windows)."""
+    kw: dict[str, Any] = {} if with_stdin else {"stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+    return kw
 
 
 def run_cmd(
@@ -382,6 +429,7 @@ def run_cmd(
         stderr=subprocess.PIPE,
         timeout=timeout,
         env=merged,
+        **popen_kwargs(with_stdin=input_bytes is not None),
     )
 
 
@@ -490,8 +538,8 @@ def pick_device(devices: list[dict[str, str]], serial: str | None) -> dict[str, 
     print("Several devices are connected. Pick one:")
     for i, dev in enumerate(ready, 1):
         model = f"  {dev['model']}" if dev["model"] else ""
-        print(f"  [{i}] {dev['serial']}  {dev['state']}{model}")
-    if not sys.stdin.isatty():
+        print(f"  [{i}] ...{dev['serial'][-4:]}  {dev['state']}{model}")
+    if sys.stdin is None or not sys.stdin.isatty():
         raise AdbError("several devices are connected; pass --serial (non-interactive).")
     while True:
         raw = input(f"Enter 1-{len(ready)}: ").strip()
@@ -572,7 +620,22 @@ def mock_events(tick: int) -> str:
 # ---------------------------------------------------------------------------
 
 def _gh_bin() -> str | None:
-    return shutil.which("gh") or shutil.which("gh.exe")
+    """Find the GitHub CLI: PATH first, then common install spots (a GUI-launched or
+    just-installed shell often lacks Homebrew's / the Windows installer's PATH entry)."""
+    found = shutil.which("gh") or shutil.which("gh.exe")
+    if found:
+        return found
+    cands: list[Path] = []
+    if sys.platform == "darwin":
+        cands = [Path("/opt/homebrew/bin/gh"), Path("/usr/local/bin/gh")]
+    elif os.name == "nt":
+        for base in (os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+            if base:
+                cands += [Path(base) / "GitHub CLI" / "gh.exe", Path(base) / "Programs" / "GitHub CLI" / "gh.exe"]
+    for cand in cands:
+        if cand.is_file():
+            return str(cand)
+    return None
 
 
 def _gh_api(method: str, path: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -618,6 +681,24 @@ def _scrub(text: str) -> str:
     return text
 
 
+def urlopen_checked(req: "urllib.request.Request", timeout: float = 60):
+    """urllib.request.urlopen with a macOS fix: python.org builds of Python ship without
+    CA certificates until 'Install Certificates.command' is run, which gives
+    CERTIFICATE_VERIFY_FAILED. On macOS retry once with the system bundle."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if sys.platform == "darwin" and isinstance(reason, ssl.SSLCertVerificationError) \
+                and os.path.isfile("/etc/ssl/cert.pem"):
+            sys.stderr.write(
+                "note: Python could not verify GitHub's certificate. Using /etc/ssl/cert.pem instead. "
+                "To fix this permanently run 'Install Certificates.command' in /Applications/Python 3.x/.\n")
+            ctx = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+        raise
+
+
 def _token_api(method: str, url: str, payload: dict[str, Any]) -> dict[str, Any]:
     token = _token()
     if not token:
@@ -636,7 +717,7 @@ def _token_api(method: str, url: str, payload: dict[str, Any]) -> dict[str, Any]
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urlopen_checked(req, 60) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
         detail = _scrub(exc.read().decode("utf-8", "replace")[:400])
@@ -1035,35 +1116,41 @@ def collect_snapshot(ctx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _wt(path: Path, text: str, encoding: str = "utf-8") -> None:
+    """write_text with LF line endings on every OS (Path.write_text(newline=) needs Python 3.10)."""
+    with open(path, "w", encoding=encoding, newline="\n") as f:
+        f.write(text)
+
+
 def write_local(out_dir: Path, snap: dict[str, Any], ctx: dict[str, Any], summary: str, meta: dict[str, Any], final: bool) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     shots = out_dir / "screenshots"
     shots.mkdir(exist_ok=True)
-    (out_dir / "SUMMARY.md").write_text(summary, encoding="utf-8")
-    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    (out_dir / "recent.jsonl").write_text(
+    _wt((out_dir / "SUMMARY.md"), summary, encoding="utf-8")
+    _wt((out_dir / "meta.json"), json.dumps(meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _wt((out_dir / "recent.jsonl"), 
         "".join(json.dumps(r, sort_keys=True) + "\n" for r in ctx["recent"]),
         encoding="utf-8",
     )
-    (out_dir / "events.log").write_text(snap["events"] or "", encoding="utf-8")
+    _wt((out_dir / "events.log"), snap["events"] or "", encoding="utf-8")
     if snap["status"] is not None:
-        (out_dir / "status.json").write_text(
+        _wt((out_dir / "status.json"), 
             json.dumps(snap["status"], indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
     elif snap["status_error"]:
-        (out_dir / "status.json").write_text(
+        _wt((out_dir / "status.json"), 
             json.dumps({"error": snap["status_error"]}, indent=2) + "\n", encoding="utf-8"
         )
     if snap["crash"].strip():
-        (out_dir / "crash.txt").write_text(snap["crash"], encoding="utf-8")
+        _wt((out_dir / "crash.txt"), snap["crash"], encoding="utf-8")
     if snap["png"]:
         name = f"{ctx['tick']:04d}.png"
         path = shots / name
         path.write_bytes(snap["png"])
         shutil.copyfile(path, out_dir / "latest.png")
-    (out_dir / "screenshot.note.txt").write_text(snap["screen_note"] + "\n", encoding="utf-8")
+    _wt((out_dir / "screenshot.note.txt"), snap["screen_note"] + "\n", encoding="utf-8")
     if final:
-        (out_dir / "ENDED.txt").write_text(
+        _wt((out_dir / "ENDED.txt"), 
             f"Session ended {utc_stamp()} after {ctx['tick']} snapshot(s).\n",
             encoding="utf-8",
         )
@@ -1088,16 +1175,41 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    stop_event: "threading.Event | None" = None,
+    on_url: "Callable[[str, str], None] | None" = None,
+    on_message: "Callable[[str, str], None] | None" = None,
+    on_tick: "Callable[[int, dict[str, Any]], None] | None" = None,
+) -> int:
+    """Run a Team link session.
+
+    The optional hooks let another program (the desktop companion) run this
+    as a start/stop thread: set ``stop_event`` to end the session cleanly
+    (TEAMLINK_OFF + final summary), ``on_url(url, gist_id)`` fires once when
+    the gist exists, ``on_message(level, text)`` mirrors console output, and
+    ``on_tick(n, snapshot)`` fires after each upload.
+    """
     args = parse_args(argv)
+
+    def say(*parts: Any, err: bool = False) -> None:
+        text = " ".join(str(x) for x in parts)
+        print(text, file=sys.stderr if err else sys.stdout)
+        if on_message:
+            try:
+                on_message("error" if err else "info", text)
+            except Exception:
+                pass
+
     if args.interval <= 0:
-        print("error: --interval must be positive", file=sys.stderr)
+        say("error: --interval must be positive", err=True)
         return 2
 
     # Windows consoles often default to a legacy encoding.
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
 
@@ -1106,7 +1218,7 @@ def main(argv: list[str] | None = None) -> int:
     if not local_only:
         via, reason = gist_available()
         if not via:
-            print(f"error: {reason}", file=sys.stderr)
+            say(f"error: {reason}", err=True)
             return 2
 
     adb = None
@@ -1114,10 +1226,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args.mock:
         binary = find_adb(args.adb)
         if not binary:
-            print(
+            say(
                 "error: adb not found. Install platform-tools and add them to PATH, "
                 "install SideQuest, or pass --adb. Or use --mock to try the tool without a headset.",
-                file=sys.stderr,
+                err=True,
             )
             return 2
         probe = Adb(binary)
@@ -1125,29 +1237,29 @@ def main(argv: list[str] | None = None) -> int:
             devices = probe.devices()
             device_info = pick_device(devices, args.serial)
         except AdbError as exc:
-            print(f"error: {exc}", file=sys.stderr)
+            say(f"error: {exc}", err=True)
             return 2
         adb = Adb(binary, device_info["serial"])
         model = device_info["model"] or "headset"
-        print(f"Using {model} via {binary}" + (f" (serial ending {device_info['serial'][-4:]})" if len(device_info["serial"]) >= 4 else ""))
+        say(f"Using {model} via {binary}" + (f" (serial ending {device_info['serial'][-4:]})" if len(device_info["serial"]) >= 4 else ""))
         try:
             if args.once:
                 adb.broadcast(ACTION_SNAPSHOT)
-                print("Sent TEAMLINK_SNAPSHOT")
+                say("Sent TEAMLINK_SNAPSHOT")
             else:
                 adb.broadcast(ACTION_ON)
-                print("Sent TEAMLINK_ON")
+                say("Sent TEAMLINK_ON")
                 # Ask for an immediate write so the first pull is not empty.
                 try:
                     adb.broadcast(ACTION_SNAPSHOT)
                 except AdbError:
                     pass
         except AdbError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            print("Is QDisplay installed and running?", file=sys.stderr)
+            say(f"error: {exc}", err=True)
+            say("Is QDisplay installed and running?", err=True)
             return 2
     else:
-        print("Mock mode: no headset will be contacted.")
+        say("Mock mode: no headset will be contacted.")
 
     started = utc_now()
     out_dir = Path(args.out).expanduser() if args.out else None
@@ -1174,9 +1286,12 @@ def main(argv: list[str] | None = None) -> int:
         raise KeyboardInterrupt
 
     try:
+        if threading.current_thread() is not threading.main_thread():
+            raise RuntimeError('not main thread')
         signal.signal(signal.SIGINT, shutdown)
-        if hasattr(signal, "SIGTERM"):
-            signal.signal(signal.SIGTERM, shutdown)
+        for _name in ("SIGTERM", "SIGBREAK"):
+            if hasattr(signal, _name):
+                signal.signal(getattr(signal, _name), shutdown)
     except Exception:
         pass
 
@@ -1187,7 +1302,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 snap = collect_snapshot(ctx)
             except AdbError as exc:
-                print(f"warning: pull failed: {exc}", file=sys.stderr)
+                say(f"warning: pull failed: {exc}", err=True)
                 snap = {
                     "status": None,
                     "status_error": str(exc),
@@ -1224,8 +1339,13 @@ def main(argv: list[str] | None = None) -> int:
                 final=False,
             )
             if out_dir is not None:
-                write_local(out_dir, snap, ctx, summary, meta, final=False)
-                print(f"[{tick}] wrote {out_dir}  screen={((snap['status'] or {}).get('screen') or '?')}  {snap['screen_note']}")
+                try:
+                    write_local(out_dir, snap, ctx, summary, meta, final=False)
+                except OSError as exc:  # e.g. Windows: latest.png open in a viewer
+                    say(f"warning: could not write a local file this tick: {exc}", err=True)
+                say(f"[{tick}] wrote {out_dir}  screen={((snap['status'] or {}).get('screen') or '?')}  {snap['screen_note']}")
+                if on_tick:
+                    on_tick(tick, snap)
             if not local_only:
                 files = gist_files(
                     status=snap["status"],
@@ -1251,15 +1371,19 @@ def main(argv: list[str] | None = None) -> int:
                         gist_url = result.get("html_url") or result.get("url")
                         if not gist_id or not gist_url:
                             raise RuntimeError("gist create returned no id/url")
-                        print("Secret gist created. Paste this URL to the team:")
+                        say("Secret gist created. Paste this URL to the team:")
                         print_gist_url(gist_url)
+                        if on_url:
+                            on_url(gist_url, gist_id)
                     else:
                         result = gist_update(gist_id, files, via)
                         gist_url = result.get("html_url") or gist_url
                     screen = (snap["status"] or {}).get("screen") or "?"
-                    print(f"[{tick}] updated gist  screen={screen}  {snap['screen_note']}")
+                    say(f"[{tick}] updated gist  screen={screen}  {snap['screen_note']}")
+                    if on_tick:
+                        on_tick(tick, snap)
                 except Exception as exc:
-                    print(f"error: gist upload failed: {_scrub(str(exc))}", file=sys.stderr)
+                    say(f"error: gist upload failed: {_scrub(str(exc))}", err=True)
                     exit_code = 1
                     if gist_id is None:
                         # First tick failed: no point looping without a place to publish.
@@ -1268,17 +1392,21 @@ def main(argv: list[str] | None = None) -> int:
             stop = args.once or (args.ticks is not None and tick >= args.ticks)
             if stop:
                 break
-            time.sleep(args.interval)
+            if stop_event is not None:
+                if stop_event.wait(args.interval):
+                    break
+            else:
+                time.sleep(args.interval)
     except KeyboardInterrupt:
-        print("\nStopping…")
+        say("\nStopping…")
     finally:
         if adb is not None and not args.once:
             try:
                 adb.broadcast(ACTION_OFF)
                 turned_off = True
-                print("Sent TEAMLINK_OFF")
+                say("Sent TEAMLINK_OFF")
             except AdbError as exc:
-                print(f"warning: TEAMLINK_OFF failed: {exc}", file=sys.stderr)
+                say(f"warning: TEAMLINK_OFF failed: {exc}", err=True)
         ended = utc_now()
         if last_snap is not None:
             meta = {
@@ -1312,7 +1440,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     write_local(out_dir, last_snap, ctx, summary, meta, final=True)
                 except Exception as exc:
-                    print(f"warning: could not write final local summary: {exc}", file=sys.stderr)
+                    say(f"warning: could not write final local summary: {exc}", err=True)
             if not local_only and gist_id:
                 files = gist_files(
                     status=last_snap["status"],
@@ -1327,15 +1455,15 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 try:
                     gist_update(gist_id, files, via, description=None)
-                    print("Wrote final summary to the gist.")
+                    say("Wrote final summary to the gist.")
                 except Exception as exc:
-                    print(f"warning: could not write final gist summary: {_scrub(str(exc))}", file=sys.stderr)
+                    say(f"warning: could not write final gist summary: {_scrub(str(exc))}", err=True)
         if gist_url:
-            print("Session gist:")
+            say("Session gist:")
             print_gist_url(gist_url)
-            print("Delete it when you are done:  gh gist delete", gist_id)
+            say("Delete it when you are done:  gh gist delete", gist_id)
         if out_dir is not None:
-            print(f"Local files: {out_dir}")
+            say(f"Local files: {out_dir}")
     return exit_code
 
 

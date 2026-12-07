@@ -1,6 +1,6 @@
 # QDisplay Team link (PC)
 
-A small Python 3 tool that runs on **Windows and Linux** (standard library
+A small Python 3 tool that runs on **Linux, macOS and Windows** (standard library
 only — no `pip` packages). While you are in QDisplay on the headset, it
 pulls the live session (screen, inputs, status, errors, optional
 screenshot) over USB or Wi-Fi ADB and publishes it to **one secret
@@ -65,10 +65,15 @@ history.
 You need:
 
 1. **Python 3** (3.9+; 3.10 or newer is a comfortable target).
-2. **ADB**, unless you are only trying `--mock`. The tool looks on
-   `PATH`, then in the SideQuest bundled platform-tools on Windows and
-   Linux, then in `ANDROID_HOME` / `ANDROID_SDK_ROOT`. You can also pass
-   `--adb path\to\adb`.
+2. **ADB**, unless you are only trying `--mock`. The tool looks, in this
+   order, at: `--adb path/to/adb`, the `QDISPLAY_ADB` environment
+   variable, `PATH`, SideQuest's adb (Windows: `%APPDATA%\SideQuest\platform-tools`
+   and the install folder; macOS: `SideQuest.app/Contents/Resources/...`;
+   Linux: `~/.local/share/SideQuest`, `/opt/SideQuest`, ...), the Android
+   SDK (`ANDROID_HOME`, `~/Library/Android/sdk` on macOS), Homebrew
+   (`/opt/homebrew/bin`, `/usr/local/bin`), and finally QDisplay's own
+   `platform-tools` folder (`%LOCALAPPDATA%\QDisplay\platform-tools` or
+   `~/QDisplay/platform-tools`).
 3. **Developer Mode** on the headset, with USB debugging (or wireless
    ADB) authorized for this PC, and QDisplay installed and running.
 4. **Gist auth**, unless you use `--out DIR`:
@@ -99,6 +104,23 @@ Local-only (no gist):
 python companion\teamlink\qdisplay_teamlink.py --out %USERPROFILE%\qdisplay-teamlink
 ```
 
+### macOS
+
+Python 3 comes with the Xcode Command Line Tools (`xcode-select --install`
+gives `python3`) or Homebrew (`brew install python`). Then
+`brew install --cask android-platform-tools` (or use SideQuest's adb) and
+`brew install gh`:
+
+```bash
+gh auth login
+python3 companion/teamlink/qdisplay_teamlink.py
+```
+
+`gh` is also found in `/opt/homebrew/bin` and `/usr/local/bin` when your
+shell's `PATH` lacks them. With a python.org Python you may see
+`CERTIFICATE_VERIFY_FAILED` when using `GITHUB_TOKEN`; the tool then retries
+with `/etc/ssl/cert.pem` and tells you to run *Install Certificates.command*.
+
 ### Linux
 
 Install Python 3 (usually `python3` from your package manager), `adb`
@@ -120,7 +142,7 @@ python3 companion/teamlink/qdisplay_teamlink.py --out ~/qdisplay-teamlink
 From the repository root, with one headset connected:
 
 ```bash
-# Linux — secret gist, default 5s interval
+# Linux / macOS — secret gist, default 5s interval
 python3 companion/teamlink/qdisplay_teamlink.py
 
 # Windows
