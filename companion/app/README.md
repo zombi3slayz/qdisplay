@@ -1,5 +1,9 @@
 # QDisplay desktop companion (first draft)
 
+> The device logic (adb lookup, install policy, settings, recovery, guard) lives in the shared core,
+> [`../qdisplay_core/`](../qdisplay_core/), which also powers the command line
+> (`python3 companion/app/qdisplay_cli.py --help`).
+
 A local web dashboard for a Quest running QDisplay. It runs on **Linux
 (primary), macOS and Windows**, uses only the Python standard library (3.9
 or newer), and opens in your normal browser. It shows devices, logs and live
@@ -46,7 +50,8 @@ macOS setup, if you need it: `xcode-select --install` (or
 
 | Option | Meaning |
 |---|---|
-| `--adb PATH` | adb binary or folder. Otherwise: `$QDISPLAY_ADB`, `PATH`, SideQuest, Android SDK, Homebrew, `~/QDisplay/platform-tools` |
+| `--adb PATH` | adb binary or folder. Lookup order: `--adb`, then `$QDISPLAY_ADB`, then SideQuest's bundled adb, then `PATH`, then the Android SDK / Homebrew, then `~/QDisplay/platform-tools` |
+| `--allow-protected` | Allow changes (install, update, rollback, uninstall, recovery, launch, settings restore) on a **Quest 3 / 3S**. Refused by default: this project targets the Quest 2 |
 | `--port N` | port on 127.0.0.1 (default: any free port) |
 | `--no-browser` | do not open a browser |
 | `--mock` | fake Quest 2, no hardware |
@@ -62,10 +67,26 @@ macOS setup, if you need it: `xcode-select --install` (or
   find the headset's IP, `adb tcpip 5555`, `adb connect IP`, disconnect, and
   pairing (`adb pair IP:PORT CODE`).
 - **Install**: `adb install -r` for a chosen `.apk`, the newest `.apk` in a
-  folder, or a file picked in the browser. **Launch QDisplay**, **Open
-  Monitor mode** (`am start -a io.github.zombi3slayz.qdisplay.MONITOR`), force stop.
-  **Clear app data** and **Uninstall** (only `io.github.zombi3slayz.qdisplay`) both ask
-  you to confirm first.
+  folder, or a file picked in the browser. Installs are **manifest-aware**:
+  the APK must be one of our three apps and its SHA-256 and versionCode must
+  match an entry in a `qdisplay-releases-v1` manifest (`releases.json` next to
+  the APK, an explicit path, or `~/QDisplay/releases.json`). A downgrade needs
+  the **Allow downgrade** box (`adb install -r -d`). **Install without a
+  manifest entry** is an explicit, off-by-default override; a SHA-256 mismatch
+  against a manifest entry is never overridable. Uploaded files have no manifest
+  beside them, so they need the override unless `~/QDisplay/releases.json` lists
+  them. Every install archives the new APK (and the one it replaces, pulled from
+  the headset) under `~/QDisplay/apk-archive/` for rollback. **Launch QDisplay**,
+  **Open Monitor mode** (`am start -a io.github.zombi3slayz.qdisplay.MONITOR`),
+  force stop. **Clear app data** and **Uninstall** both ask you to confirm first.
+- **Apps & recovery**: versions of QDisplay, Q-UI and Monitor, update from the
+  manifest, **roll back** from the archive (`adb install -r -d`, confirm first),
+  a warning if the three apps are signed with different keys (the settings
+  bridge needs one key), **settings backup** (asks the app to export, pulls the
+  file, strips secret-like keys) and **restore** (only stages the file: you
+  confirm the import on the headset), **device log pull** into
+  `~/QDisplay/device-logs/`, **adb reverse** for the USB video path (safe to
+  repeat) and **Recovery** (type `RECOVER`; see below).
 - **Live**: sends the Team link broadcasts and polls `status.json`. Shows
   the current screen, focused element, active input source, gamepads, the
   last-inputs table and errors/crash. Below it a live **logcat** stream,
@@ -133,20 +154,28 @@ the latest `session.md`.
   per-run random token and a loopback `Host` header, so other websites and
   other machines cannot drive it. The page sends a strict
   Content-Security-Policy and `X-Frame-Options: DENY`.
-- Only a short **allow-list of adb commands** is ever run (install `-r`,
-  uninstall of `io.github.zombi3slayz.qdisplay`, a few `am`/`pm`/`getprop`/`dumpsys`
-  reads, screencap, logcat, tcpip/connect/pair). Anything else, including
-  `reboot`, `fastboot`, `flash`, bootloader, recovery, `settings`, `setprop`,
-  `su` and `rm`, is refused before it reaches adb. The mock headset goes
-  through the same check.
-- Uninstall, clear-data and gist deletion need an explicit confirm.
-- It never touches firmware or system settings. **No flashing, ever; the
-  Quest 3 in particular is never modified.**
+- Only a short **allow-list of adb commands** is ever run: `qdisplay_core/guard.py`,
+  shared with the CLI. Anything else, including `reboot`, `fastboot`, `flash`,
+  bootloader, recovery, `settings`, `setprop`, `su` and `rm`, is refused before it
+  reaches adb. The mock headset goes through the same check. The full list of
+  allowed commands, including the ones recovery uses, is in
+  [../qdisplay_core/README.md](../qdisplay_core/README.md#what-the-guard-allows).
+- Uninstall, rollback, clear-data, recovery (`RECOVER`) and gist deletion need an
+  explicit confirm. Settings restore only stages a file; the headset asks you.
+- **Quest 3 / 3S are protected**: install, update, rollback, uninstall,
+  clear-data, launch, force-stop, recovery and settings restore are refused with
+  a 403 unless you start the app with `--allow-protected`. Reading and backing up
+  still work.
+- It never touches firmware or system settings. **No flashing, ever.**
+- Data lives beside the sessions folder: `~/QDisplay/{sessions, uploads,
+  apk-archive, settings-backups, device-logs, operations.log, releases.json}`
+  (`$QDISPLAY_HOME` or `--home` moves all of it).
 
 ## Tests
 
 ```bash
-python3 companion/app/tests/test_companion_mock.py        # 40 tests, ~20 s, no headset
+python3 companion/app/tests/test_companion_mock.py        # 62 tests, ~20 s, no headset
+python3 -m unittest discover -s companion/tests            # the shared core, instant
 QD_TEST_GIST=1 python3 companion/app/tests/test_companion_mock.py MockApp.test_07_real_gist   # real gist, then deleted
 ```
 

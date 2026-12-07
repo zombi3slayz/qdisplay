@@ -49,6 +49,23 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "teamlink"))
 import qdisplay_teamlink as tl  # noqa: E402
 
+# The shared, stdlib-only core (ADB lookup, manifest-aware install, settings, recovery, ...).
+sys.path.insert(0, str(HERE.parent))
+from qdisplay_core import constants as core_const  # noqa: E402
+from qdisplay_core import recovery as core_recovery  # noqa: E402
+from qdisplay_core import signing as core_signing  # noqa: E402
+from qdisplay_core.adb.devices import classify_headset, is_protected_kind  # noqa: E402
+from qdisplay_core.adb.runner import AdbError as CoreAdbError, GuardedRunner, RealAdbRunner  # noqa: E402
+from qdisplay_core.apk.axml import AxmlError, read_apk_identity  # noqa: E402
+from qdisplay_core.apk.manager import ApkManager  # noqa: E402
+from qdisplay_core.apk.releases import ManifestError, ReleasesManifest, load_releases, resolve_manifest  # noqa: E402
+from qdisplay_core.device_info import collect_device_info  # noqa: E402
+from qdisplay_core.fake import FakeAdbRunner, FakeDevice, FakePackage  # noqa: E402
+from qdisplay_core.logs import collect_logs  # noqa: E402
+from qdisplay_core.operations import log_operation  # noqa: E402
+from qdisplay_core.settings import SettingsError, SettingsStore  # noqa: E402
+from qdisplay_core.video.reverse import ensure_adb_reverse, remove_adb_reverse  # noqa: E402
+
 __version__ = "0.1.0"
 PACKAGE = tl.PACKAGE
 MONITOR_ACTION = f"{PACKAGE}.MONITOR"
@@ -68,110 +85,9 @@ MAX_JSON = 1024 * 1024
 # --------------------------------------------------------------------------
 
 
-class Unsafe(RuntimeError):
-    pass
-
-
-_PKG = re.escape(PACKAGE)
-_SHELL_ALLOWED = [
-    re.compile(r"^getprop$"),
-    re.compile(r"^dumpsys battery$"),
-    re.compile(rf"^dumpsys package {_PKG}$"),
-    re.compile(rf"^pm list packages( {_PKG})?$"),
-    re.compile(rf"^pm clear {_PKG}$"),
-    re.compile(rf"^am start -n {_PKG}/\.HomeActivity -a android\.intent\.action\.MAIN "
-               r"-c android\.intent\.category\.LAUNCHER$"),
-    re.compile(rf"^am start -a {re.escape(MONITOR_ACTION)}$"),
-    re.compile(rf"^am force-stop {_PKG}$"),
-    re.compile(rf"^am broadcast -p {_PKG} -a {_PKG}\.TEAMLINK_(ON|OFF|SNAPSHOT)$"),
-    re.compile(r"^ip -f inet addr show wlan0$"),
-]
-_TEAMLINK_FILE = rf"/sdcard/Android/data/{_PKG}/files/teamlink/[A-Za-z0-9_.-]+"
-_EXEC_OUT_ALLOWED = [
-    re.compile(r"^screencap -p$"),
-    # Preferred: one exec-out argument, sh -c 'cat -- /path ...'
-    re.compile(rf"^sh -c '(?:cat|tail -c [0-9]+) -- {_TEAMLINK_FILE} 2>/dev/null \|\| true'$"),
-    # Legacy three-argv form (still accepted so older callers keep working)
-    re.compile(rf"^sh -c (?:cat|tail -c [0-9]+) -- '{_TEAMLINK_FILE}' 2>/dev/null \|\| true$"),
-]
-_DENY = re.compile(
-    r"\b(fastboot|flash|flashing|bootloader|reboot|recovery|sideload|oem|unlock|wipe|"
-    r"factory|setprop|settings|remount|disable-verity|root|su|dd|mount|rm)\b",
-    re.I,
-)
-_ADDR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-]*:[0-9]{1,5}$", re.ASCII)
-_LOGCAT_SPEC = re.compile(r"^(\*|[A-Za-z0-9_.]+):[VDIWEFS]$", re.ASCII)
-
-
-def valid_addr(addr: str) -> bool:
-    """host:port with an ASCII host and a port from 1 to 65535."""
-    if not addr or not addr.isascii() or len(addr) > 80 or not _ADDR.match(addr):
-        return False
-    return 1 <= int(addr.rsplit(":", 1)[1]) <= 65535
-
-
-def ascii_digits(s: str, n: int | None = None) -> bool:
-    return s.isascii() and s.isdigit() and (n is None or len(s) == n)
-
-
-def guard(args: list[str]) -> None:
-    """Raise Unsafe unless ``args`` (the adb arguments after any -s serial) is allowed."""
-    a = [str(x) for x in args]
-    if not a:
-        raise Unsafe("empty adb command")
-    sub, rest = a[0], a[1:]
-    if sub in ("devices", "get-state", "version", "start-server"):
-        return
-    if sub == "shell":
-        cmd = " ".join(rest)
-        if _DENY.search(cmd):  # defense in depth, device-side commands only
-            raise Unsafe(f"blocked adb shell command: {cmd[:80]}")
-        if any(p.match(cmd) for p in _SHELL_ALLOWED):
-            return
-        raise Unsafe(f"blocked adb shell command: {cmd[:80]}")
-    if sub == "exec-out":
-        cmd = " ".join(rest)
-        if _DENY.search(cmd):
-            raise Unsafe(f"blocked adb exec-out command: {cmd[:80]}")
-        if any(p.match(cmd) for p in _EXEC_OUT_ALLOWED):
-            return
-        raise Unsafe(f"blocked adb exec-out command: {cmd[:80]}")
-    if sub == "install":
-        if len(rest) == 2 and rest[0] == "-r" and rest[1].lower().endswith(".apk"):
-            return
-        raise Unsafe("only `adb install -r <file.apk>` is allowed")
-    if sub == "uninstall":
-        if rest == [PACKAGE]:
-            return
-        raise Unsafe(f"can only uninstall {PACKAGE}")
-    if sub == "tcpip":
-        if len(rest) == 1 and ascii_digits(rest[0]) and 1024 <= int(rest[0]) <= 65535:
-            return
-        raise Unsafe("bad tcpip port")
-    if sub == "connect" or sub == "disconnect":
-        if len(rest) <= 1 and all(valid_addr(x) for x in rest) and (sub == "disconnect" or rest):
-            return
-        raise Unsafe("bad address")
-    if sub == "pair":
-        if len(rest) == 2 and valid_addr(rest[0]) and ascii_digits(rest[1], 6):
-            return
-        raise Unsafe("bad pairing arguments")
-    if sub == "logcat":
-        i = 0
-        while i < len(rest):
-            tok = rest[i]
-            if tok == "-v" and i + 1 < len(rest) and rest[i + 1] in ("time", "threadtime"):
-                i += 2
-            elif tok == "-T" and i + 1 < len(rest) and ascii_digits(rest[i + 1]):
-                i += 2
-            elif tok == "-c":
-                i += 1
-            elif _LOGCAT_SPEC.match(tok):
-                i += 1
-            else:
-                raise Unsafe(f"blocked logcat argument: {tok[:40]}")
-        return
-    raise Unsafe(f"blocked adb subcommand: {sub}")
+# The allow-list lives in the shared core so the dashboard, the CLI and the
+# library all run the exact same gate (see companion/qdisplay_core/guard.py).
+from qdisplay_core.guard import Unsafe, ascii_digits, guard, valid_addr  # noqa: E402,F401
 
 
 def pull_args(remote: str, tail: int | None) -> list[str]:
@@ -502,6 +418,12 @@ class RealBackend:
             raise tl.AdbError("adb not found. Install platform-tools or SideQuest, or set the path.")
         return GuardedAdb(self.adb_path, serial)
 
+    def core_runner(self) -> GuardedRunner:
+        """The shared core's runner: real adb behind the same allow-list guard."""
+        if not self.adb_path:
+            raise tl.AdbError("adb not found. Install platform-tools or SideQuest, or set the path.")
+        return GuardedRunner(RealAdbRunner(self.adb_path))
+
     def adb_version(self) -> str:
         proc = self._adb().run(["version"], timeout=10)
         return proc.stdout.decode("utf-8", "replace").splitlines()[0] if proc.stdout else ""
@@ -613,11 +535,21 @@ class MockBackend:
     mock = True
     SERIAL = "MOCKQ2DEV0001"
 
-    def __init__(self) -> None:
+    def __init__(self, kind: str = "quest2") -> None:
         self.lock = threading.Lock()
         self.tick = 0
-        self.installed = True
-        self.version = "0.2.0-mock"
+        # The core operations (install policy, settings, recovery, logs) run against an
+        # in-memory fake adb, behind the same guard() as real adb.
+        self.model, device = ("Quest 3", "eureka") if kind == "quest3" else ("Quest 2", "hollywood")
+        self.fake = FakeAdbRunner([FakeDevice(
+            self.SERIAL, model=self.model.replace(" ", "_"), product=device, device=device,
+            packages={PACKAGE: FakePackage(2, "0.2.0-mock")}, pids={PACKAGE: "4242"},
+        )])
+        self.fake.devices[self.SERIAL].files["__export_payload__"] = json.dumps({
+            "_format": core_const.SETTINGS_FORMAT, "_appVersion": "0.2.0-mock",
+            "display.theme": "Dark", "display.accent": "Blue",
+            "monitor.pairing_token": "mock-secret-must-never-be-saved",
+        }).encode("utf-8")
         self.screen = "home"
         self.teamlink_on = False
         self.cached: dict[str, Any] | None = None
@@ -627,6 +559,29 @@ class MockBackend:
 
     def set_adb(self, path: str | None) -> None:
         self.adb_path = path or "mock-adb"
+
+    @property
+    def _dev(self) -> FakeDevice:
+        return self.fake.devices[self.SERIAL]
+
+    @property
+    def installed(self) -> bool:
+        return PACKAGE in self._dev.packages
+
+    @installed.setter
+    def installed(self, value: bool) -> None:
+        if value and not self.installed:
+            self._dev.packages[PACKAGE] = FakePackage(2, "0.2.0-mock")
+        elif not value:
+            self._dev.packages.pop(PACKAGE, None)
+
+    @property
+    def version(self) -> str:
+        pkg = self._dev.packages.get(PACKAGE)
+        return pkg.version_name if pkg else ""
+
+    def core_runner(self) -> GuardedRunner:
+        return GuardedRunner(self.fake)
 
     @staticmethod
     def _g(*args: str) -> None:
@@ -641,14 +596,14 @@ class MockBackend:
 
     def devices(self) -> list[dict[str, str]]:
         self._g("devices", "-l")
-        return [{"serial": self.SERIAL, "state": "device", "model": "Quest 2"}]
+        return [{"serial": self.SERIAL, "state": "device", "model": self.model}]
 
     def info(self, serial: str) -> dict[str, Any]:
         self._g("shell", "getprop")
         self._g("shell", "dumpsys", "battery")
         return {
-            "model": "Quest 2",
-            "device": "hollywood",
+            "model": self.model,
+            "device": self._dev.device,
             "manufacturer": "Oculus",
             "os_build": "MOCK.2026.12.07",
             "android": "12",
@@ -665,7 +620,6 @@ class MockBackend:
         self._g("install", "-r", path)
         self._note(f"install -r {Path(path).name}")
         self.installed = True
-        self.version = "0.2.0-mock"
         return True, "Performing Streamed Install\nSuccess"
 
     def uninstall(self, serial: str) -> tuple[bool, str]:
@@ -714,7 +668,7 @@ class MockBackend:
         st = tl.mock_status(self.tick)
         st["screen"] = self.screen if self.tick % 12 else st["screen"]
         st["app_version"] = self.version
-        st["device"] = {"model": "Quest 2", "os_version": "mock"}
+        st["device"] = {"model": self.model, "os_version": "mock"}
         if self.crash:
             st.setdefault("errors", []).append({"ts": tl.utc_stamp(), "level": "error", "message": "mock crash injected"})
         return st
@@ -1004,9 +958,10 @@ class Share:
 
 class App:
     def __init__(self, backend: Any, home: Path, screen_interval: float = 5.0,
-                 live_interval: float = 2.0, no_screens: bool = False) -> None:
+                 live_interval: float = 2.0, no_screens: bool = False, allow_protected: bool = False) -> None:
         self.backend = backend
         self.home = home
+        self.allow_protected = allow_protected  # --allow-protected: let mutations run on a Quest 3 / 3S
         self.session = SessionLog(home)
         self.lock = threading.RLock()
         self.stop = threading.Event()
@@ -1420,7 +1375,8 @@ class App:
     def public_devices(self) -> list[dict[str, Any]]:
         return [
             {"key": key_of(d["serial"]), "hint": mask(d["serial"]), "state": d["state"], "model": d.get("model", ""),
-             "wifi": ":" in d["serial"], "selected": d["serial"] == self.serial}
+             "wifi": ":" in d["serial"], "selected": d["serial"] == self.serial,
+             "kind": self.kind_of(d["serial"]), "protected": is_protected_kind(self.kind_of(d["serial"]))}
             for d in self.devices
         ]
 
@@ -1438,6 +1394,7 @@ class App:
             "session": {"name": self.session.name, "dir": str(self.session.dir), "sessions": str(self.session.sessions)},
             "gh": tl.gist_available()[0], "events": list(self.events)[-30:],
             "apk_folder": str(self.default_apk_folder()), "now_utc": now_utc(),
+            "allow_protected": self.allow_protected, "data_dir": str(self.home),
         }
 
     def get_devices(self, q: dict[str, str]) -> dict[str, Any]:
@@ -1607,8 +1564,220 @@ class App:
             raise ApiError("pairing code is 6 digits")
         return self._result(f"adb pair {addr}", self.backend.pair(addr, code))
 
-    def _do_install(self, path: Path) -> dict[str, Any]:
+    # ---- shared core: protection, manifest-aware install, settings, recovery, logs ----
+    def kind_of(self, serial: str) -> str:
+        """quest2 / quest3 / quest3s / questpro / other, from `adb devices -l` plus getprop."""
+        model = next((d.get("model", "") for d in self.devices if d["serial"] == serial), "")
+        device = ""
+        if serial == self.serial and self.info:
+            model = model or str(self.info.get("model") or "")
+            device = str(self.info.get("device") or "")
+        return classify_headset(model=model, device=device)
+
+    def _mutable(self) -> str:
+        """The selected serial, unless it is a protected Quest 3-family headset (and no --allow-protected)."""
         serial = self.current()
+        kind = self.kind_of(serial)
+        if is_protected_kind(kind) and not self.allow_protected:
+            raise ApiError(
+                f"This is a Quest 3-family headset ({kind}); changes are refused by default. "
+                "Restart the companion with --allow-protected to change it.", 403)
+        return serial
+
+    def _runner(self) -> GuardedRunner:
+        try:
+            return self.backend.core_runner()
+        except tl.AdbError as exc:
+            raise ApiError(str(exc), 502)
+
+    def _mgr(self) -> ApkManager:
+        ser = self.serial or ""
+
+        def log(msg: str) -> None:  # session logs never carry a full serial
+            self.log(msg.replace(ser, mask(ser)) if ser else msg)
+        return ApkManager(self._runner(), archive_dir=self.home / "apk-archive", log=log)
+
+    def _core(self, fn: Callable[[], Any]) -> Any:
+        """Run a core operation; policy refusals become 422, adb failures 502."""
+        try:
+            return fn()
+        except (ManifestError, AxmlError, SettingsError) as exc:
+            raise ApiError(str(exc), 422)
+        except CoreAdbError as exc:
+            raise ApiError(str(exc), 502)
+
+    def _op(self, text: str) -> None:
+        self.log(text)
+        try:
+            log_operation(text, path=self.home / "operations.log")
+        except OSError:
+            pass
+
+    def _package(self, body: dict[str, Any]) -> str:
+        """`app` (home|qui|monitor) or an explicit allow-listed `package`; default home."""
+        if body.get("package"):
+            pkg = str(body["package"])
+            if pkg not in core_const.OUR_PACKAGES:
+                raise ApiError("package must be one of: " + ", ".join(core_const.OUR_PACKAGES))
+            return pkg
+        key = str(body.get("app") or "home")
+        if key not in core_const.APP_KEYS:
+            raise ApiError("app must be one of: " + ", ".join(core_const.APP_KEYS))
+        return core_const.APP_KEYS[key]
+
+    def get_apps(self, q: dict[str, str]) -> dict[str, Any]:
+        serial = self.current()
+        mgr = self._mgr()
+        runner = mgr.runner
+
+        def gather() -> dict[str, Any]:
+            installed = mgr.installed_ours(serial)
+            manifest = resolve_manifest(clean_path(q.get("manifest")) or None, None, self.home / "releases.json")
+            archives = []
+            for pkg in core_const.OUR_PACKAGES:
+                for apk, ident, digest in mgr.list_archives(pkg):
+                    archives.append({"package": pkg, "versionCode": ident.version_code,
+                                     "versionName": ident.version_name, "file": apk.name, "sha256": digest})
+            signing = core_signing.compare_installed_signatures(runner, serial)
+            return {
+                "packages": [{"package": k, "app": core_const.PACKAGE_TO_KEY[k], "installed": v.installed,
+                              "versionCode": v.version_code, "versionName": v.version_name}
+                             for k, v in installed.items()],
+                "archive": archives,
+                "manifest": None if manifest is None else {
+                    "path": str(manifest.path),
+                    "releases": [{"app": r.app_key, "package": r.package, "versionCode": r.version_code,
+                                  "versionName": r.version_name, "file": r.file, "channel": r.channel}
+                                 for r in manifest.all_releases()]},
+                "signing": {"mismatch": signing.mismatch, "message": signing.message},
+                "kind": self.kind_of(serial), "allow_protected": self.allow_protected,
+            }
+        return self._core(gather)
+
+    def _install_result(self, plan: Any, label: str) -> dict[str, Any]:
+        self._op(f"{label}: ok [{plan.verification}] {plan.identity.label()}")
+        res: dict[str, Any] = {"ok": True, "message": f"{plan.action}: {plan.identity.label()}", "action": plan.action,
+                               "verification": plan.verification, "package": plan.identity.package,
+                               "versionCode": plan.identity.version_code, "versionName": plan.identity.version_name,
+                               "notes": plan.notes}
+        try:
+            report = core_signing.compare_installed_signatures(self._runner(), self.current())
+            if report.mismatch:
+                res["signing_warning"] = report.message
+        except Exception:  # advisory only
+            pass
+        self.info_dirty = True
+        self.refresh_info()
+        return res
+
+    def post_update(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Install the latest (or a given versionCode) release listed in a releases manifest."""
+        serial = self._mutable()
+        pkg = self._package(body)
+        mpath = clean_path(body.get("manifest")) or None
+        vc = to_int(body.get("version_code"), "version_code", -1, -1, 2**31 - 1)
+        down = to_bool(body.get("allow_downgrade"), "allow_downgrade")
+
+        def go() -> Any:
+            manifest = resolve_manifest(mpath, None, self.home / "releases.json")
+            if manifest is None:
+                raise ManifestError("no releases manifest: pass `manifest` or put one at ~/QDisplay/releases.json")
+            return self._mgr().install_from_manifest(manifest, pkg, serial=serial,
+                                                     version_code=None if vc < 0 else vc, allow_downgrade=down)
+        plan = self._core(go)
+        return self._install_result(plan, f"update {core_const.PACKAGE_TO_KEY[pkg]}")
+
+    def post_rollback(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Reinstall an archived APK with `adb install -r -d` (a downgrade)."""
+        serial = self._mutable()
+        pkg = self._package(body)
+        if body.get("confirm") != f"rollback {pkg}":
+            raise ApiError(f"confirm required: send confirm='rollback {pkg}' (downgrades can fail across signing "
+                           "keys, and uninstalling to force one wipes app data)", 428)
+        vc = to_int(body.get("version_code"), "version_code", -1, -1, 2**31 - 1)
+        plan = self._core(lambda: self._mgr().rollback(pkg, serial=serial, version_code=None if vc < 0 else vc))
+        return self._install_result(plan, "adb install -r -d (rollback)")
+
+    def post_settings_backup(self, body: dict[str, Any]) -> dict[str, Any]:
+        serial = self.current()
+        pkg = self._package(body)
+        store = SettingsStore(self._runner(), backup_dir=self.home / "settings-backups", package=pkg)
+        r = self._core(lambda: store.backup(serial))
+        self._op(f"settings backup {core_const.PACKAGE_TO_KEY[pkg]}: {'ok' if r.ok else 'FAILED'} ({r.source})")
+        return {"ok": r.ok, "message": r.message, "source": r.source, "file": str(r.path) if r.path else None,
+                "stripped_secret_keys": len(r.stripped_keys)}
+
+    def post_settings_restore(self, body: dict[str, Any]) -> dict[str, Any]:
+        serial = self._mutable()
+        pkg = self._package(body)
+        src = Path(clean_path(body.get("file"))).expanduser()
+        if not src.is_file() or src.suffix.lower() != ".json":
+            raise ApiError("file must be an existing settings .json file", 400)
+        stage = self.home / "tmp"
+        store = SettingsStore(self._runner(), backup_dir=self.home / "settings-backups", package=pkg)
+        try:
+            r = self._core(lambda: store.restore(serial, src, stage_dir=stage))
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+        self._op(f"settings restore {core_const.PACKAGE_TO_KEY[pkg]} staged (confirm on headset)")
+        return {"ok": r.ok, "message": r.message, "source": r.source, "stripped_secret_keys": len(r.stripped_keys),
+                "confirm_on_headset": True}
+
+    def get_settings_backups(self, q: dict[str, str]) -> dict[str, Any]:
+        folder = self.home / "settings-backups"
+        files = []
+        if folder.is_dir():
+            for f in sorted(folder.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True)[:50]:
+                files.append({"name": f.name, "path": str(f), "size": f.stat().st_size})
+        return {"ok": True, "dir": str(folder), "files": files}
+
+    def post_logs_pull(self, body: dict[str, Any]) -> dict[str, Any]:
+        serial = self.current()
+        bug = to_bool(body.get("bugreport"), "bugreport")
+        pull = self._core(lambda: collect_logs(self._runner(), serial, dest_root=self.home / "device-logs",
+                                              include_bugreport=bug))
+        self._op(f"logs pulled to {pull.folder}")
+        return {"ok": True, "folder": str(pull.folder), "files": [f.name for f in pull.files], "notes": pull.notes}
+
+    def post_recover(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Uninstall our three apps and make sure the stock home is enabled. Needs the phrase RECOVER."""
+        serial = self._mutable()
+        if body.get("confirm") != core_recovery.CONFIRM_PHRASE:
+            raise ApiError(f"confirm required: send confirm='{core_recovery.CONFIRM_PHRASE}'", 428)
+        report = self._core(lambda: core_recovery.recover_stock_home(
+            self._runner(), serial, confirm=body["confirm"], manager=self._mgr()))
+        self._op(f"recovery: {'ok' if report.ok else 'FAILED'}")
+        self.info_dirty = True
+        self.refresh_info()
+        return {"ok": report.ok, "message": "recovery finished" if report.ok else "recovery had failures",
+                "steps": [{"title": s.title, "ok": s.ok, "detail": s.detail} for s in report.steps]}
+
+    def get_stream(self, q: dict[str, str]) -> dict[str, Any]:
+        """Video-sender status (stub for now). The canonical spec is PROTOCOL.md in the Monitor tree."""
+        from qdisplay_core.video import protocol as qdmp
+
+        return {"ok": True, "sender": "stub (the GStreamer VideoSender is not built yet)",
+                "tcp_port": qdmp.TCP_PORT, "discovery_udp_port": qdmp.DISCOVERY_UDP_PORT, "mdns": qdmp.MDNS_TYPE,
+                "spec": "PROTOCOL.md (Monitor)", "reverse": f"tcp:{qdmp.TCP_PORT}"}
+
+    def post_stream_reverse(self, body: dict[str, Any]) -> dict[str, Any]:
+        """`adb reverse tcp:PORT tcp:PORT` for the USB path; safe to repeat (checks `reverse --list` first)."""
+        from qdisplay_core.video import protocol as qdmp
+
+        serial = self.current()
+        port = to_int(body.get("port"), "port", qdmp.TCP_PORT, 1024, 65535)
+        runner = self._runner()
+        if to_bool(body.get("remove"), "remove"):
+            remove_adb_reverse(runner, serial, port)
+            self._op(f"adb reverse --remove tcp:{port}")
+            return {"ok": True, "message": f"removed tcp:{port}", "added": False}
+        added = self._core(lambda: ensure_adb_reverse(runner, serial, port))
+        self._op(f"adb reverse tcp:{port} ({'added' if added else 'already set'})")
+        return {"ok": True, "added": added, "message": f"tcp:{port} -> tcp:{port} " + ("set" if added else "was already set")}
+
+    def _do_install(self, path: Path, manifest: str | None = None, allow_unverified: bool = False,
+                    allow_downgrade: bool = False) -> dict[str, Any]:
+        serial = self._mutable()
         try:
             if not path.is_file() or path.suffix.lower() != ".apk":
                 raise ApiError("not an .apk file", 400)
@@ -1617,10 +1786,13 @@ class App:
                     raise ApiError("that file is not a valid APK (zip) file", 400)
         except (OSError, ValueError) as exc:
             raise ApiError(f"cannot read that file: {exc.__class__.__name__}", 400)
-        res = self._result(f"adb install -r {path.name}", self.backend.install(serial, str(path)))
-        self.info_dirty = True
-        self.refresh_info()
-        return res
+        mgr = self._mgr()
+
+        def go() -> Any:
+            return mgr.install(path, serial=serial, manifest=resolve_manifest(manifest, path, self.home / "releases.json"),
+                               allow_unverified=allow_unverified, allow_downgrade=allow_downgrade)
+        plan = self._core(go)
+        return self._install_result(plan, f"adb install -r{' -d' if plan.action == 'downgrade' else ''} {path.name}")
 
     def post_install(self, body: dict[str, Any]) -> dict[str, Any]:
         if body.get("latest_in"):
@@ -1630,7 +1802,9 @@ class App:
             path = Path(apks[0]["path"])
         else:
             path = Path(clean_path(body.get("path"))).expanduser()
-        res = self._do_install(path)
+        res = self._do_install(path, clean_path(body.get("manifest")) or None,
+                               to_bool(body.get("allow_unverified"), "allow_unverified"),
+                               to_bool(body.get("allow_downgrade"), "allow_downgrade"))
         res["file"] = path.name
         return res
 
@@ -1670,7 +1844,8 @@ class App:
                 except OSError:
                     pass
         self.prune_uploads(updir, keep=dest)
-        res = self._do_install(dest)
+        flag = lambda name: to_bool(h.headers.get(name), name)  # noqa: E731
+        res = self._do_install(dest, None, flag("X-Allow-Unverified"), flag("X-Allow-Downgrade"))
         res["file"] = name
         return res
 
@@ -1689,9 +1864,16 @@ class App:
             pass
 
     def post_uninstall(self, body: dict[str, Any]) -> dict[str, Any]:
-        if body.get("confirm") != f"uninstall {PACKAGE}":
-            raise ApiError(f"confirm required: send confirm='uninstall {PACKAGE}'", 428)
-        res = self._result("adb uninstall", self.backend.uninstall(self.current()))
+        pkg = self._package(body)
+        if body.get("confirm") != f"uninstall {pkg}":
+            raise ApiError(f"confirm required: send confirm='uninstall {pkg}'", 428)
+        serial = self._mutable()
+        if pkg != PACKAGE:  # Q-UI / Monitor go through the core (still allow-listed)
+            text = self._core(lambda: self._mgr().uninstall(serial, pkg))
+            self._op(f"adb uninstall {pkg}: ok")
+            self.info_dirty = True
+            return {"ok": True, "message": text or "Success"}
+        res = self._result("adb uninstall", self.backend.uninstall(serial))
         self.info_dirty = True
         self.refresh_info()
         return res
@@ -1699,16 +1881,16 @@ class App:
     def post_cleardata(self, body: dict[str, Any]) -> dict[str, Any]:
         if body.get("confirm") != f"clear data {PACKAGE}":
             raise ApiError(f"confirm required: send confirm='clear data {PACKAGE}'", 428)
-        return self._result("pm clear", self.backend.clear_data(self.current()))
+        return self._result("pm clear", self.backend.clear_data(self._mutable()))
 
     def post_launch(self, body: dict[str, Any]) -> dict[str, Any]:
-        return self._result("launch QDisplay", self.backend.launch(self.current()))
+        return self._result("launch QDisplay", self.backend.launch(self._mutable()))
 
     def post_monitor(self, body: dict[str, Any]) -> dict[str, Any]:
-        return self._result("Monitor intent", self.backend.monitor(self.current()))
+        return self._result("Monitor intent", self.backend.monitor(self._mutable()))
 
     def post_force_stop(self, body: dict[str, Any]) -> dict[str, Any]:
-        return self._result("force-stop QDisplay", self.backend.force_stop(self.current()))
+        return self._result("force-stop QDisplay", self.backend.force_stop(self._mutable()))
 
     def post_live_snapshot(self, body: dict[str, Any]) -> dict[str, Any]:
         serial = self.current()
@@ -2013,7 +2195,10 @@ def print_summary(home: Path) -> int:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="QDisplay desktop companion: a local web dashboard for your Quest.")
-    p.add_argument("--adb", help="path to adb (otherwise PATH, SideQuest, Android SDK, Homebrew)")
+    p.add_argument("--adb", help="path to adb. Lookup order: --adb / $QDISPLAY_ADB, then SideQuest's bundled adb, "
+                   "then PATH, then the Android SDK")
+    p.add_argument("--allow-protected", action="store_true",
+                   help="allow changes (install, uninstall, recovery, ...) on a Quest 3 / 3S (refused by default)")
     p.add_argument("--mock", action="store_true", help="fake headset, no hardware needed")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")
     p.add_argument("--no-browser", action="store_true", help="do not open the browser")
@@ -2042,7 +2227,7 @@ def main(argv: list[str] | None = None) -> int:
         if not backend.adb_path:
             print("note: adb was not found. The dashboard will open so you can set its path.", file=sys.stderr)
     app = App(backend, home, screen_interval=args.screen_interval, live_interval=args.live_interval,
-              no_screens=args.no_screens)
+              no_screens=args.no_screens, allow_protected=args.allow_protected)
     try:
         server = make_server(app, args.port)
     except OSError as exc:

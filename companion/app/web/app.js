@@ -73,6 +73,7 @@ document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("cli
   if (activeTab === "screen") refreshShot(false);
   if (activeTab === "session") loadFile();
   if (activeTab === "install") listApks();
+  if (activeTab === "maint") loadApps();
 }));
 
 /* ---------- state render ---------- */
@@ -93,6 +94,11 @@ function render(s) {
     el("span", { class: "chip " + (d.state === "device" ? "ok" : "warn"), text: d.state + (d.wifi ? " · Wi-Fi" : "") }),
     d.selected ? el("span", { class: "muted", text: "selected" }) : el("button", { class: "btn", text: "Select", onclick: async () => say(await post("/api/select", { key: d.key }), "Selected"), ...(d.state === "device" ? {} : { disabled: "" }) })))
     : [el("li", { class: "muted", text: "No devices. Plug in the headset with USB, or use Wi-Fi ADB below." })]));
+  const pn = $("protected-note");
+  pn.hidden = !(sel && sel.protected);
+  if (sel && sel.protected) pn.textContent = s.allow_protected
+    ? "Quest 3-family headset: changes are allowed because the companion was started with --allow-protected."
+    : "Quest 3-family headset: install, uninstall, recovery and other changes are refused. Restart the companion with --allow-protected to change it.";
   const i = s.info || {}, b = i.battery || {}, a = i.app || {};
   kv($("dev-info"), sel ? [
     ["Model", i.model], ["OS build", i.os_build], ["Android", i.android ? i.android + " (SDK " + i.sdk + ")" : ""],
@@ -165,13 +171,23 @@ async function listApks() {
   if (r.apks.length) selectedApk = r.apks[0].path;
 }
 $("apk-list").onclick = listApks;
-$("apk-latest").onclick = async () => { showOut("inst-out", say(await post("/api/install", { latest_in: $("apk-folder").value }), "Installed")); pollState(); };
-$("apk-selected").onclick = async () => { if (!selectedApk) return toast("Pick an APK from the list", true); showOut("inst-out", say(await post("/api/install", { path: selectedApk }), "Installed")); pollState(); };
+function installOpts() {
+  return { manifest: $("mf-path").value, allow_downgrade: $("opt-down").checked, allow_unverified: $("opt-unver").checked };
+}
+function installSay(r) {
+  if (r && r.ok !== false && r.verification) r.message = r.message + "  (verified: " + r.verification + ")" + (r.notes ? "\n" + r.notes : "") + (r.signing_warning ? "\n" + r.signing_warning : "");
+  return say(r, r && r.message);
+}
+$("apk-latest").onclick = async () => { showOut("inst-out", installSay(await post("/api/install", { latest_in: $("apk-folder").value, ...installOpts() }))); pollState(); };
+$("apk-selected").onclick = async () => { if (!selectedApk) return toast("Pick an APK from the list", true); showOut("inst-out", installSay(await post("/api/install", { path: selectedApk, ...installOpts() }))); pollState(); };
 $("apk-upload").onclick = async () => {
   const f = $("apk-file").files[0]; if (!f) return toast("Choose an .apk file first", true);
   toast("Uploading and installing " + f.name + "…");
-  const r = await fetch("/api/install_upload", { method: "POST", headers: { "X-QD-Token": TOKEN, "X-Filename": f.name }, body: f });
-  const j = await r.json(); showOut("inst-out", say(j, "Installed")); pollState();
+  const hdr = { "X-QD-Token": TOKEN, "X-Filename": f.name };
+  if ($("opt-unver").checked) hdr["X-Allow-Unverified"] = "1";   // an upload has no manifest beside it
+  if ($("opt-down").checked) hdr["X-Allow-Downgrade"] = "1";
+  const r = await fetch("/api/install_upload", { method: "POST", headers: hdr, body: f });
+  const j = await r.json(); showOut("inst-out", installSay(j)); pollState();
 };
 $("b-launch").onclick = async () => { showOut("inst-out", say(await post("/api/launch"), "Launched")); };
 $("b-monitor").onclick = async () => { showOut("inst-out", say(await post("/api/monitor"), "Monitor mode requested")); };
@@ -184,6 +200,43 @@ $("b-uninstall").onclick = async () => {
   if (await confirmDialog("Uninstall QDisplay?", "This removes io.github.zombi3slayz.qdisplay and its data from the headset. You can reinstall it from the Install panel.", "Uninstall")) {
     showOut("inst-out", say(await post("/api/uninstall", { confirm: "uninstall io.github.zombi3slayz.qdisplay" }), "Uninstalled")); pollState();
   }
+};
+
+/* ---------- apps & recovery ---------- */
+const APP_NAMES = { home: "QDisplay (home)", qui: "Q-UI", monitor: "Monitor" };
+async function loadApps() {
+  if (!S || !S.devices.some((d) => d.selected)) { fill($("m-apps"), el("li", { class: "muted", text: "Select a headset first." })); return; }
+  const r = await get("/api/apps" + ($("m-manifest").value ? "?manifest=" + encodeURIComponent($("m-manifest").value) : ""));
+  if (!r.ok) { fill($("m-apps"), el("li", { class: "muted", text: r.error || "Could not read apps." })); return; }
+  const sg = $("m-signing"); sg.hidden = !r.signing.mismatch; sg.textContent = r.signing.mismatch ? r.signing.message : "";
+  fill($("m-apps"), ...r.packages.map((p) => el("li", { class: "row wrap" },
+    el("strong", { text: APP_NAMES[p.app] || p.app }),
+    el("span", { class: "mono small", text: p.installed ? "v" + p.versionName + " (code " + p.versionCode + ")" : "not installed" }),
+    el("button", { class: "btn", text: "Update from manifest", onclick: async () => {
+      showOut("m-out", installSay(await post("/api/update", { app: p.app, manifest: $("m-manifest").value, allow_downgrade: $("m-down").checked }))); loadApps(); pollState(); } }),
+    el("button", { class: "btn ghost", text: "Roll back…", onclick: async () => {
+      if (await confirmDialog("Roll back " + (APP_NAMES[p.app] || p.app) + "?", "Reinstalls the newest archived older version with adb install -r -d. It fails if the signing key differs; it never uninstalls.", "Roll back")) {
+        showOut("m-out", installSay(await post("/api/rollback", { app: p.app, confirm: "rollback " + p.package }))); loadApps(); pollState(); } } }),
+    ...(p.installed && p.app !== "home" ? [el("button", { class: "btn danger-o", text: "Uninstall…", onclick: async () => {
+      if (await confirmDialog("Uninstall " + APP_NAMES[p.app] + "?", "Removes " + p.package + " and its data.", "Uninstall")) {
+        showOut("m-out", say(await post("/api/uninstall", { app: p.app, confirm: "uninstall " + p.package }), "Uninstalled")); loadApps(); pollState(); } } })] : []))));
+  fill($("m-archive"), ...(r.archive.length ? r.archive.map((a) => el("li", { class: "mono", text: (PKG_SHORT[a.package] || a.package) + "  " + a.versionName + " (code " + a.versionCode + ")  " + a.sha256.slice(0, 12) })) : [el("li", { class: "muted", text: "Nothing archived yet. Every install or update archives the APK." })]));
+}
+const PKG_SHORT = { "io.github.zombi3slayz.qdisplay": "home", "io.github.zombi3slayz.qdisplay.qui": "qui", "io.github.zombi3slayz.qdisplay.monitor": "monitor" };
+$("m-refresh").onclick = loadApps;
+$("sb-backup").onclick = async () => { const r = await post("/api/settings/backup"); showOut("sb-out", r.ok ? { message: (r.message || "Saved") + "\n" + (r.file || "") + (r.stripped_secret_keys ? "\nSecret-like keys removed: " + r.stripped_secret_keys : "") } : r); say(r, "Backup saved"); loadBackups(); };
+async function loadBackups() { const r = await get("/api/settings/backups"); if (r.ok) fill($("sb-items"), ...(r.files.length ? r.files.map((f) => el("li", { class: "mono", text: f.path })) : [el("li", { class: "muted", text: "No backups yet (" + r.dir + ")." })])); }
+$("sb-list").onclick = loadBackups;
+$("sb-restore").onclick = async () => { const r = await post("/api/settings/restore", { file: $("sb-file").value }); showOut("sb-out", r); say(r, "Staged: confirm on the headset"); };
+$("lg-pull").onclick = async () => { const r = await post("/api/logs/pull", { bugreport: $("lg-bug").checked }); showOut("lg-out", r.ok ? { message: "Saved to " + r.folder + "\n" + r.files.join(", ") + (r.notes.length ? "\n" + r.notes.join("\n") : "") } : r); say(r, "Logs pulled"); };
+$("rv-set").onclick = async () => { const r = await post("/api/stream/reverse"); showOut("rv-out", r); say(r, r.message); };
+$("rv-rm").onclick = async () => { const r = await post("/api/stream/reverse", { remove: true }); showOut("rv-out", r); say(r, r.message); };
+$("rc-phrase").oninput = (e) => { $("rc-go").disabled = e.target.value !== "RECOVER"; };
+$("rc-go").onclick = async () => {
+  if (!(await confirmDialog("Run recovery?", "Uninstalls the three QDisplay apps and their data from the headset. Nothing else is touched.", "Run recovery"))) return;
+  const r = await post("/api/recover", { confirm: $("rc-phrase").value });
+  showOut("rc-out", r.steps ? { message: r.steps.map((s) => (s.ok ? "[ok] " : "[FAILED] ") + s.title + ": " + s.detail).join("\n") } : r);
+  say(r, "Recovery finished"); $("rc-phrase").value = ""; $("rc-go").disabled = true; pollState();
 };
 
 /* ---------- live ---------- */

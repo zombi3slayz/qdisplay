@@ -126,15 +126,21 @@ Binaries are not stored in this repository.
 
 ## Companion (`companion/`)
 
-Windows and Linux, talking to the headset over ADB:
+Linux, Windows and macOS, Python (standard library only), talking to the headset over ADB:
 
-- `adb install -r <apk>` for updates (same debug or release key)
-- `adb push` / `adb pull` of
-  `/sdcard/Android/data/io.github.zombi3slayz.qdisplay/files/{qdisplay-settings.json,theme_tokens.json,logs/qdisplay.log}`
-- `adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity` (falls back to the in-app placeholder only when started from Home and the Monitor APK is missing)
+- `companion/qdisplay_core/`: the shared core and command line. Finds adb (override, SideQuest, PATH, SDK), detects
+  a Quest 2 (a Quest 3 / 3S is protected), installs / updates / rolls back our three APKs against a
+  `qdisplay-releases-v1` manifest (SHA-256 + versionCode), backs up and stages settings through the app's
+  `EXPORT_SETTINGS` / `IMPORT_SETTINGS` bridge (secrets never leave the app, the headset asks for confirmation on import),
+  pulls logs, and offers a conservative recovery. Every adb command passes one allow-list (`guard.py`).
+- `companion/app/`: the local web dashboard on top of that core, plus Team link session logs.
+- `companion/teamlink/`: Team link sharing.
+- `adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity` (falls back to the in-app placeholder only when started from Home and the Monitor APK is missing), and `adb reverse tcp:47800 tcp:47800` for the wired
+  Monitor stream (protocol: `PROTOCOL.md` in the Monitor app's tree).
 
-Settings import already works in-app (Developer › Import). A broadcast
-based remote import can be added later.
+Settings import already works in-app (Developer › Import); the companion also uses the settings bridge above.
+
+See [../companion/README.md](../companion/README.md) and [../companion/qdisplay_core/README.md](../companion/qdisplay_core/README.md).
 
 ## Build and release
 

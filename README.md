@@ -25,7 +25,7 @@ QDisplay is a sideloaded Android app (package `io.github.zombi3slayz.qdisplay`) 
 - **Home** — a launcher-style home screen with an app grid, favorites, dark and light themes (plus midnight and high contrast), settings, and input remapping.
 - **Monitor mode** — a virtual screen for your PC desktop (wireless first, wired HDMI when we can do it safely). Today this is a hook and preview screen; the real streaming client is a separate module.
 - **Store** (planned) — a hybrid open catalog plus deep links. We only download APKs from **upstream releases** (no mirroring). The store can filter titles by the controls they need (hand tracking, Touch controllers, Bluetooth Xbox / PS5 pads, keyboard and mouse). Emulators may appear as optional listings; the catalog will never include ROMs, BIOS files, or other game data.
-- **Companion** (planned) — a Windows and Linux desktop app for install, update, backup, logs, and one-click recovery over ADB, including a setup bundle of default apps.
+- **Companion** (first draft) — a local web dashboard plus a command line, for Windows and Linux (and macOS), for install, update, rollback, settings backup, logs, and conservative recovery over ADB. A setup bundle of default apps comes later.
 
 It runs on top of Horizon OS as a normal app you open from Library → Unknown Sources. Replacing Meta Home, booting straight into QDisplay, or shipping a custom OS are later research topics, not something this repository will flash onto a headset.
 
@@ -36,7 +36,7 @@ It runs on top of Horizon OS as a normal app you open from Library → Unknown S
 | Home app v0.3.0 | Source is here and builds. Adds a first-run tutorial and opt-in Team link hooks. Needs on-device testing. |
 | Monitor mode | Preview / entry-point only. Settings for size, distance, and curve are saved but not applied yet. |
 | App store and catalog | Planning, JSON Schema, and one example entry. |
-| PC companion | Planning stub. Windows and Linux are in scope from the start. |
+| PC companion | First draft: shared core, CLI and local web dashboard (`companion/`). Tested with a fake adb, not yet on a real headset. |
 | Custom firmware / independent OS | **Not in this repo.** Research only, and not recommended on a headset you care about. |
 
 ## Developer options
@@ -77,7 +77,7 @@ Focus should stay visible for keyboard, D-pad, stick, and pointer navigation. Ke
 apps/home        Home / launcher app (this is the current APK)
 apps/monitor     Monitor-mode streaming / capture module (stub)
 apps/store       In-headset app / game store (stub)
-companion        Windows and Linux companion (stub)
+companion        Windows / Linux / macOS companion: core library, CLI, web dashboard
 catalog          Store catalog schema, examples, and future listings (CC0)
 docs             Mission, feasibility, architecture, store plan, test notes
 scripts          Build the home APK (you provide the Android SDK)

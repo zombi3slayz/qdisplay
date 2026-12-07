@@ -1,0 +1,26 @@
+{
+  "format": "qdisplay-releases-v1",
+  "apps": {
+    "home": {
+      "package": "io.github.zombi3slayz.qdisplay",
+      "releases": [
+        {
+          "versionCode": 3,
+          "versionName": "0.3.0",
+          "file": "qdisplay-0.3.0-debug.apk",
+          "sha256": "00b11f16c9d458a85e03a522aee5f40dad199bc058c3f89e49f7aad8f85c47a9",
+          "channel": "debug",
+          "notes": "Example only. Replace sha256 and file with the real release APK sitting next to this manifest."
+        }
+      ]
+    },
+    "monitor": {
+      "package": "io.github.zombi3slayz.qdisplay.monitor",
+      "releases": []
+    },
+    "qui": {
+      "package": "io.github.zombi3slayz.qdisplay.qui",
+      "releases": []
+    }
+  }
+}

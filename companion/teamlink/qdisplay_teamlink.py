@@ -405,7 +405,10 @@ def which(cmd: str) -> str | None:
 
 
 def find_adb(explicit: str | None = None) -> str | None:
-    """Find adb. Order: --adb, $QDISPLAY_ADB, PATH, SideQuest, Android SDK, QDisplay's own platform-tools."""
+    """Find adb. Order: --adb, $QDISPLAY_ADB, SideQuest's bundled adb, PATH, Android SDK / Homebrew,
+    QDisplay's own platform-tools. (SideQuest first because its adb is the one the headset was
+    authorised with, and a second adb server on another version would kill the first.)
+    The shared core's find_adb (qdisplay_core.adb.find) uses the same order."""
     adb_name = "adb.exe" if _platform() == "windows" else "adb"
     if explicit:
         found = _as_adb(explicit)
@@ -419,11 +422,16 @@ def find_adb(explicit: str | None = None) -> str | None:
         if found:
             return found
         sys.stderr.write(f"warning: QDISPLAY_ADB is not an adb binary: {env}\n")
+    candidates = adb_candidates()
+    sidequest = [p for p in candidates if "sidequest" in str(p).lower()]
+    for path in sidequest:
+        if path.is_file():
+            return str(path)
     found = which(adb_name) or which("adb")
     if found:
         return found
-    for path in adb_candidates():
-        if path.is_file():
+    for path in candidates:
+        if path not in sidequest and path.is_file():
             return str(path)
     return None
 
@@ -1210,10 +1218,43 @@ def collect_snapshot(ctx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _atomic_replace(tmp: Path, path: Path, attempts: int = 6) -> bool:
+    """os.replace with a short retry. On Windows a viewer (or antivirus) that has the target open
+    makes the replace fail with PermissionError; usually it clears within a moment."""
+    for attempt in range(attempts):
+        try:
+            os.replace(tmp, path)
+            return True
+        except PermissionError:
+            time.sleep(0.05 * (attempt + 1))
+    return False
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Write ``path`` so a reader never sees a half-written file: write ``<name>.tmp``, then replace.
+
+    Retries the replace when the target is locked (Windows). If it stays locked we raise
+    PermissionError (an OSError) and leave the old file intact; the caller already treats a
+    failed local write as a warning, not a crash. The temp file never outlives the call.
+    """
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        if not _atomic_replace(tmp, path):
+            raise PermissionError(f"{path.name} is locked by another program (is it open in a viewer?)")
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
 def _wt(path: Path, text: str, encoding: str = "utf-8") -> None:
-    """write_text with LF line endings on every OS (Path.write_text(newline=) needs Python 3.10)."""
-    with open(path, "w", encoding=encoding, newline="\n") as f:
-        f.write(text)
+    """Atomic text write with LF line endings on every OS."""
+    atomic_write_bytes(path, text.replace("\r\n", "\n").encode(encoding))
 
 
 def write_local(out_dir: Path, snap: dict[str, Any], ctx: dict[str, Any], summary: str, meta: dict[str, Any], final: bool) -> None:
@@ -1240,8 +1281,8 @@ def write_local(out_dir: Path, snap: dict[str, Any], ctx: dict[str, Any], summar
     if snap["png"]:
         name = f"{ctx['tick']:04d}.png"
         path = shots / name
-        path.write_bytes(snap["png"])
-        shutil.copyfile(path, out_dir / "latest.png")
+        atomic_write_bytes(path, snap["png"])
+        atomic_write_bytes(out_dir / "latest.png", snap["png"])
     _wt((out_dir / "screenshot.note.txt"), snap["screen_note"] + "\n", encoding="utf-8")
     if final:
         _wt((out_dir / "ENDED.txt"), 

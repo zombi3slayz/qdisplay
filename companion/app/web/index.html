@@ -23,6 +23,7 @@
 <nav class="tabs" role="tablist" aria-label="Panels">
   <button role="tab" data-tab="device" class="active">Device</button>
   <button role="tab" data-tab="install">Install</button>
+  <button role="tab" data-tab="maint">Apps &amp; recovery</button>
   <button role="tab" data-tab="live">Live</button>
   <button role="tab" data-tab="screen">Screen</button>
   <button role="tab" data-tab="teamlink">Team link</button>
@@ -42,7 +43,8 @@
         <input id="adb-path" type="text" placeholder="Path to adb (optional)" aria-label="adb path">
         <button id="adb-set" class="btn">Use this adb</button>
       </div>
-      <details><summary>Where I look for adb</summary><ul id="adb-cands" class="plain"></ul></details>
+      <details><summary>Where I look for adb (in this order)</summary>
+        <p class="muted small">1) the path above / <code>--adb</code> / <code>$QDISPLAY_ADB</code>, 2) SideQuest's bundled adb, 3) <code>adb</code> on PATH, 4) the Android SDK and other well-known folders. The list below is what is checked after the first two.</p><ul id="adb-cands" class="plain"></ul></details>
     </div>
     <div class="card">
       <h2>Connected devices</h2>
@@ -53,6 +55,7 @@
     </div>
     <div class="card">
       <h2>Selected headset</h2>
+      <p id="protected-note" class="msg warn" hidden></p>
       <dl id="dev-info" class="kv"></dl>
     </div>
     <div class="card">
@@ -76,7 +79,11 @@
   <div class="grid two">
     <div class="card">
       <h2>Install or update</h2>
-      <p class="muted small">Runs <code>adb install -r</code>, which keeps the app's data.</p>
+      <p class="muted small">Runs <code>adb install -r</code>, which keeps the app's data. Only the three QDisplay apps are accepted, and each APK is checked against a releases manifest (<code>releases.json</code> beside the APK, or <code>~/QDisplay/releases.json</code>): SHA-256 and versionCode must match.</p>
+      <label class="lbl" for="mf-path">Releases manifest (optional path)</label>
+      <input id="mf-path" type="text" placeholder="releases.json (default: next to the APK)">
+      <label class="switch"><input id="opt-down" type="checkbox"> <span>Allow downgrade (<code>adb install -r -d</code>)</span></label>
+      <label class="switch"><input id="opt-unver" type="checkbox"> <span>Install without a manifest entry (unverified, off by default)</span></label>
       <label class="lbl" for="apk-folder">APK folder</label>
       <div class="row"><input id="apk-folder" type="text"><button id="apk-list" class="btn ghost">List</button></div>
       <ul id="apk-items" class="plain apks"></ul>
@@ -104,6 +111,52 @@
       </div>
       <p class="muted small">Uninstalling only removes <code>io.github.zombi3slayz.qdisplay</code>. Nothing else on the headset is changed. This app never flashes firmware or changes system settings.</p>
       <pre id="inst-out" class="out" hidden></pre>
+    </div>
+  </div>
+</section>
+
+<!-- APPS & RECOVERY -->
+<section id="tab-maint" class="panel">
+  <div class="grid two">
+    <div class="card">
+      <h2>Apps and versions</h2>
+      <p class="muted small">QDisplay (home), Q-UI and Monitor. Updates come from a releases manifest and are archived first, so you can roll back.</p>
+      <div class="row wrap"><button id="m-refresh" class="btn ghost">Refresh</button>
+        <input id="m-manifest" type="text" placeholder="releases.json (default ~/QDisplay/releases.json)" aria-label="Manifest path"></div>
+      <p id="m-signing" class="msg warn" hidden></p>
+      <ul id="m-apps" class="plain"></ul>
+      <h3>Archive (for rollback)</h3>
+      <ul id="m-archive" class="plain small"></ul>
+      <label class="switch"><input id="m-down" type="checkbox"> <span>Allow downgrade on update</span></label>
+      <pre id="m-out" class="out" hidden></pre>
+    </div>
+    <div class="card">
+      <h2>Settings backup</h2>
+      <p class="muted small">Asks the home app to export its settings, pulls the file, and removes anything secret-like (pairing keys, passwords) before saving. Restoring only <em>stages</em> a file: you then confirm the import on the headset.</p>
+      <div class="row wrap"><button id="sb-backup" class="btn primary">Back up settings</button><button id="sb-list" class="btn ghost">Show backups</button></div>
+      <ul id="sb-items" class="plain small"></ul>
+      <label class="lbl" for="sb-file">Restore from a settings .json file</label>
+      <div class="row"><input id="sb-file" type="text" placeholder="/path/to/qdisplay-settings.json"><button id="sb-restore" class="btn">Stage on headset</button></div>
+      <pre id="sb-out" class="out" hidden></pre>
+    </div>
+    <div class="card">
+      <h2>Device logs</h2>
+      <p class="muted small">Pulls the app logs, Team link files and a filtered logcat into <code>~/QDisplay/device-logs/</code>. Bugreports are large and private.</p>
+      <div class="row wrap"><button id="lg-pull" class="btn">Pull logs</button><label class="switch"><input id="lg-bug" type="checkbox"> <span>Include bugreport</span></label></div>
+      <pre id="lg-out" class="out" hidden></pre>
+    </div>
+    <div class="card">
+      <h2>USB video (adb reverse)</h2>
+      <p class="muted small">For a wired Monitor stream the PC listens on TCP 47800 and the headset reaches it through <code>adb reverse tcp:47800 tcp:47800</code>. Safe to press more than once. Protocol: <code>PROTOCOL.md</code> in the Monitor tree. The desktop sender is not built into this app yet.</p>
+      <div class="row wrap"><button id="rv-set" class="btn">Set reverse</button><button id="rv-rm" class="btn ghost">Remove reverse</button></div>
+      <pre id="rv-out" class="out" hidden></pre>
+    </div>
+    <div class="card">
+      <h2>Recovery</h2>
+      <p class="muted small">Uninstalls <code>io.github.zombi3slayz.qdisplay</code>, <code>.qui</code> and <code>.monitor</code> (app data included), clears our app as the default Home if it was set, and re-enables <code>com.oculus.vrshell</code> only if it had been disabled. It never flashes, factory-resets, or changes anything else.</p>
+      <label class="lbl" for="rc-phrase">Type RECOVER to enable the button</label>
+      <div class="row"><input id="rc-phrase" type="text" autocomplete="off" aria-label="Confirmation phrase"><button id="rc-go" class="btn danger-o" disabled>Run recovery</button></div>
+      <pre id="rc-out" class="out" hidden></pre>
     </div>
   </div>
 </section>

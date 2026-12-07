@@ -67,13 +67,15 @@ You need:
 1. **Python 3** (3.9+; 3.10 or newer is a comfortable target).
 2. **ADB**, unless you are only trying `--mock`. The tool looks, in this
    order, at: `--adb path/to/adb`, the `QDISPLAY_ADB` environment
-   variable, `PATH`, SideQuest's adb (Windows: `%APPDATA%\SideQuest\platform-tools`
+   variable, then SideQuest's bundled adb (Windows: `%APPDATA%\SideQuest\platform-tools`
    and the install folder; macOS: `SideQuest.app/Contents/Resources/...`;
-   Linux: `~/.local/share/SideQuest`, `/opt/SideQuest`, ...), the Android
-   SDK (`ANDROID_HOME`, `~/Library/Android/sdk` on macOS), Homebrew
-   (`/opt/homebrew/bin`, `/usr/local/bin`), and finally QDisplay's own
+   Linux: `~/.local/share/SideQuest`, `/opt/SideQuest`, ...), then `PATH`,
+   then the Android SDK (`ANDROID_HOME`, `~/Library/Android/sdk` on macOS),
+   Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`), and finally QDisplay's own
    `platform-tools` folder (`%LOCALAPPDATA%\QDisplay\platform-tools` or
-   `~/QDisplay/platform-tools`).
+   `~/QDisplay/platform-tools`). SideQuest comes before `PATH` on purpose: the
+   headset's USB-debugging prompt was most likely accepted through SideQuest's
+   adb, and two different adb versions fight over the same server.
 3. **Developer Mode** on the headset, with USB debugging (or wireless
    ADB) authorized for this PC, and QDisplay installed and running.
 4. **Gist auth**, unless you use `--out DIR`:

@@ -35,6 +35,12 @@ tl = qc.tl
 sys.path.insert(0, str(APP_DIR.parent / "teamlink"))
 import read_session as rs  # noqa: E402
 
+# Valid (tiny) APKs for the manifest-aware install policy.
+sys.path.insert(0, str(APP_DIR.parent / "tests"))
+from testutil import build_apk, write_manifest  # noqa: E402
+
+HOME_PKG = "io.github.zombi3slayz.qdisplay"
+
 # Watchdog: if anything ever hangs, print every thread's stack and exit instead of blocking CI.
 faulthandler.dump_traceback_later(int(os.environ.get("QD_TEST_WATCHDOG", "420")), exit=True)
 HTTP_TIMEOUT = 30
@@ -75,6 +81,11 @@ class Client:
 
 
 class GuardTests(unittest.TestCase):
+    def test_guard_is_the_shared_core_guard(self):
+        from qdisplay_core import guard as core_guard
+        self.assertIs(qc.guard, core_guard.guard)
+        self.assertIs(qc.Unsafe, core_guard.Unsafe)
+
     def test_allowed(self):
         for args in (
             ["devices", "-l"], ["install", "-r", "/tmp/a.apk"], ["uninstall", qc.PACKAGE],
@@ -147,9 +158,11 @@ class MockApp(unittest.TestCase):
         cls.home = Path(cls.tmp.name) / "QDisplay"
         cls.apks = Path(cls.tmp.name) / "apks"
         cls.apks.mkdir()
-        (cls.apks / "qdisplay-old.apk").write_bytes(b"PK\x03\x04old")
+        # Installs are manifest-aware now: real (tiny) APKs plus a releases.json beside them.
+        old = build_apk(cls.apks / "qdisplay-old.apk", HOME_PKG, 3, "0.3.0")
         time.sleep(0.05)
-        (cls.apks / "qdisplay-new.apk").write_bytes(b"PK\x03\x04new")
+        new = build_apk(cls.apks / "qdisplay-new.apk", HOME_PKG, 4, "0.4.0")
+        write_manifest(cls.apks / "releases.json", [("home", HOME_PKG, old, 3, "0.3.0"), ("home", HOME_PKG, new, 4, "0.4.0")])
         (cls.apks / "notes.txt").write_text("x")
         cls.app = qc.App(qc.MockBackend(), cls.home, screen_interval=1.0, live_interval=0.4)
         cls.srv = qc.make_server(cls.app, 0)
@@ -238,15 +251,26 @@ class MockApp(unittest.TestCase):
         st, r = self.c.json("POST", "/api/install", {"latest_in": str(self.apks)})
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["file"], "qdisplay-new.apk")
+        # v3 over v4 is a downgrade: refused unless asked for (then `adb install -r -d`)
         st, r = self.c.json("POST", "/api/install", {"path": str(self.apks / "qdisplay-old.apk")})
-        self.assertTrue(r["ok"])
+        self.assertEqual(st, 422, r)
+        st, r = self.c.json("POST", "/api/install", {"path": str(self.apks / "qdisplay-old.apk"), "allow_downgrade": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((r["action"], r["verification"]), ("downgrade", "manifest"))
         self.assertEqual(self.c.json("POST", "/api/install", {"path": str(self.apks / "notes.txt")})[0], 400)
         (self.apks / "fake.apk").write_bytes(b"not a zip")
         self.assertEqual(self.c.json("POST", "/api/install", {"path": str(self.apks / "fake.apk")})[0], 400)
         (self.apks / "fake.apk").unlink()  # it would otherwise be the "newest" APK below
-        st, r = self.c.json("POST", "/api/install_upload", raw=b"PK\x03\x04uploaded",
+        uploaded = (self.apks / "qdisplay-new.apk").read_bytes()
+        # an upload has no manifest beside it: refused unless the explicit override header is sent
+        st, r = self.c.json("POST", "/api/install_upload", raw=uploaded,
                             headers={"X-Filename": "../evil name.apk", "Content-Type": "application/octet-stream"})
+        self.assertEqual(st, 422, r)
+        st, r = self.c.json("POST", "/api/install_upload", raw=uploaded,
+                            headers={"X-Filename": "../evil name.apk", "X-Allow-Unverified": "1",
+                                     "Content-Type": "application/octet-stream"})
         self.assertEqual(st, 200, r)
+        self.assertEqual(r["verification"], "unverified")
         self.assertTrue((self.home / "uploads" / "evil_name.apk").is_file())
         self.assertTrue(self.c.json("POST", "/api/launch")[1]["ok"])
         self.assertTrue(self.c.json("POST", "/api/monitor")[1]["ok"])
@@ -452,8 +476,9 @@ class MockApp(unittest.TestCase):
         self.assertIn(b"chunked", data)
         # the uploads folder is capped
         for i in range(12):
-            st, r = self.c.json("POST", "/api/install_upload", raw=b"PK\x03\x04" + bytes([i]) * 10,
-                                headers={"X-Filename": f"u{i:02d}.apk"})
+            apk = build_apk(Path(self.tmp.name) / "up" / f"u{i:02d}.apk", HOME_PKG, 4, "0.4.0", extra=bytes([i]) * 10)
+            st, r = self.c.json("POST", "/api/install_upload", raw=apk.read_bytes(),
+                                headers={"X-Filename": f"u{i:02d}.apk", "X-Allow-Unverified": "1"})
             self.assertEqual(st, 200, r)
             os.utime(updir / f"u{i:02d}.apk", (time.time() + i, time.time() + i))
         self.assertLessEqual(len(list(updir.glob("*.apk"))), 8)
@@ -521,7 +546,8 @@ class MockApp(unittest.TestCase):
         self.assertEqual(self.c.json("POST", "/api/install", {"path": quoted})[0], 200)
         self.assertEqual(self.c.json("GET", "/api/apks?folder=" + urllib.request.quote(f'"{self.apks}"'))[1]["exists"], True)
         for dev in ("NUL.apk", "con.apk", "COM1.apk", "lpt9.apk"):
-            st, r = self.c.json("POST", "/api/install_upload", raw=b"PK\x03\x04xxxx", headers={"X-Filename": dev})
+            st, r = self.c.json("POST", "/api/install_upload", raw=(self.apks / "qdisplay-new.apk").read_bytes(),
+                                headers={"X-Filename": dev, "X-Allow-Unverified": "1"})
             self.assertEqual(st, 200, r)
             self.assertEqual(r["file"], "upload-" + dev)
             self.assertTrue((self.home / "uploads" / ("upload-" + dev)).is_file())
@@ -568,6 +594,222 @@ class MockApp(unittest.TestCase):
         self.assertIn("# QDisplay companion session", out.stdout)
 
 
+class CoreApi(unittest.TestCase):
+    """The shared core behind the dashboard: install policy, archive/rollback, settings, recovery, logs."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.home = cls.root / "QDisplay"
+        cls.apks = cls.root / "apks"
+        cls.v3 = build_apk(cls.apks / "home-3.apk", HOME_PKG, 3, "0.3.0")
+        cls.v4 = build_apk(cls.apks / "home-4.apk", HOME_PKG, 4, "0.4.0")
+        cls.manifest = write_manifest(cls.apks / "releases.json",
+                                      [("home", HOME_PKG, cls.v3, 3, "0.3.0"), ("home", HOME_PKG, cls.v4, 4, "0.4.0")])
+        cls.app = qc.App(qc.MockBackend(), cls.home, screen_interval=60, live_interval=60, no_screens=True)
+        cls.app.refresh_devices()
+        cls.srv = qc.make_server(cls.app, 0)
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        cls.thread.start()
+        cls.c = Client(f"http://127.0.0.1:{cls.srv.server_address[1]}", cls.app.token, cls.srv.server_address[1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.shutdown()
+        time.sleep(0.2)
+        cls.srv.server_close()
+        cls.tmp.cleanup()
+
+    def post(self, path, body=None, **kw):
+        return self.c.json("POST", path, body or {}, **kw)
+
+    def test_01_install_refuses_without_manifest_and_override_is_explicit(self):
+        loose = build_apk(self.root / "loose" / "x.apk", HOME_PKG, 5, "0.5.0")  # no releases.json beside it
+        st, r = self.post("/api/install", {"path": str(loose)})
+        self.assertEqual(st, 422, r)
+        self.assertIn("manifest", r["error"].lower())
+        self.assertEqual(self.post("/api/install", {"path": str(loose), "allow_unverified": "false"})[0], 422)
+        st, r = self.post("/api/install", {"path": str(loose), "allow_unverified": True})
+        self.assertEqual((st, r["verification"]), (200, "unverified"), r)
+        self.assertIn("WITHOUT", r["notes"])
+
+    def test_02_manifest_sha_and_package_checks(self):
+        # a file that does not match the manifest entry of the same name is refused, override or not
+        tampered = build_apk(self.apks / "t" / "home-4.apk", HOME_PKG, 4, "0.4.0", extra=b"tampered")
+        write_manifest(tampered.parent / "releases.json", [("home", HOME_PKG, self.v4, 4, "0.4.0")])
+        for body in ({"path": str(tampered)}, {"path": str(tampered), "allow_unverified": True}):
+            st, r = self.post("/api/install", body)
+            self.assertEqual(st, 422, r)
+            self.assertIn("SHA-256", r["error"])
+        evil = build_apk(self.root / "evil" / "evil.apk", "com.example.evil", 1, "1")
+        st, r = self.post("/api/install", {"path": str(evil), "allow_unverified": True})
+        self.assertEqual(st, 422, r)
+        self.assertIn("not one of our apps", r["error"])
+
+    def test_03_update_archive_and_rollback(self):
+        st, r = self.post("/api/update", {"manifest": str(self.manifest), "app": "home", "version_code": 3,
+                                          "allow_downgrade": True})
+        self.assertEqual((st, r["verification"], r["versionCode"]), (200, "manifest", 3), r)
+        st, r = self.post("/api/update", {"manifest": str(self.manifest), "app": "home"})  # latest
+        self.assertEqual((st, r["action"], r["versionCode"]), (200, "update", 4), r)
+        apps = self.c.json("GET", "/api/apps")[1]
+        self.assertTrue({a["versionCode"] for a in apps["archive"]} >= {3, 4})
+        home = next(p for p in apps["packages"] if p["app"] == "home")
+        self.assertEqual((home["installed"], home["versionCode"]), (True, 4))
+        self.assertIn("mismatch", apps["signing"])
+        # rollback is a downgrade: needs a confirm
+        self.assertEqual(self.post("/api/rollback", {"app": "home"})[0], 428)
+        st, r = self.post("/api/rollback", {"app": "home", "confirm": f"rollback {HOME_PKG}"})
+        self.assertEqual((st, r["action"], r["verification"], r["versionCode"]), (200, "downgrade", "archive", 3), r)
+        self.assertEqual(self.post("/api/update", {"app": "home"})[0], 422)  # no default manifest at ~/QDisplay/releases.json
+        self.assertTrue((self.home / "apk-archive" / HOME_PKG).is_dir())
+
+    def test_04_settings_backup_never_keeps_secrets_and_restore_needs_the_headset(self):
+        st, r = self.post("/api/settings/backup", {})
+        self.assertEqual(st, 200, r)
+        saved = Path(r["file"])
+        self.assertEqual(saved.parent, self.home / "settings-backups")
+        text = saved.read_text()
+        self.assertIn("display.theme", text)
+        self.assertNotIn("mock-secret-must-never-be-saved", text)
+        self.assertNotIn("pairing", text)
+        self.assertGreaterEqual(r["stripped_secret_keys"], 1)
+        listing = self.c.json("GET", "/api/settings/backups")[1]
+        self.assertIn(saved.name, [f["name"] for f in listing["files"]])
+        # a file with a secret in it is cleaned before it is staged on the headset
+        mine = self.root / "mine.json"
+        mine.write_text(json.dumps({"_format": core_format(), "display.theme": "Light", "api_key": "xyz-secret"}))
+        st, r = self.post("/api/settings/restore", {"file": str(mine)})
+        self.assertEqual(st, 200, r)
+        self.assertTrue(r["confirm_on_headset"])
+        self.assertIn("confirm", r["message"].lower())
+        staged = self.app.backend._dev.files["/sdcard/Android/data/io.github.zombi3slayz.qdisplay/files/import/settings.json"]
+        self.assertNotIn(b"xyz-secret", staged)
+        self.assertIn(b"Light", staged)
+        self.assertEqual(self.post("/api/settings/restore", {"file": str(self.root / "missing.json")})[0], 400)
+        self.assertEqual(self.post("/api/settings/backup", {"package": "com.oculus.vrshell"})[0], 400)
+        self.assertFalse((self.home / "tmp").exists())
+
+    def test_05_logs_pull_goes_under_the_data_dir(self):
+        st, r = self.post("/api/logs/pull", {})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(Path(r["folder"]).parent, self.home / "device-logs")
+        self.assertIn("logcat-filtered.txt", r["files"])
+
+    def test_06_adb_reverse_is_idempotent_and_wifi_disconnect_defaults_to_5555(self):
+        self.assertTrue(self.post("/api/stream/reverse", {})[1]["added"])
+        self.assertFalse(self.post("/api/stream/reverse", {})[1]["added"])
+        self.assertEqual(self.app.backend._dev.reverse, {"tcp:47800": "tcp:47800"})
+        self.assertTrue(self.post("/api/stream/reverse", {"remove": True})[1]["ok"])
+        self.assertEqual(self.app.backend._dev.reverse, {})
+        st, r = self.post("/api/wifi/disconnect", {"addr": "192.168.1.50"})  # bare IP -> :5555
+        self.assertEqual(st, 200, r)
+        self.assertIn("disconnect 192.168.1.50:5555", self.app.backend.calls)
+        self.assertEqual(self.post("/api/wifi/disconnect", {"addr": "bad addr"})[0], 400)
+        self.assertEqual(self.c.json("GET", "/api/stream")[1]["tcp_port"], 47800)
+
+    def test_07_other_apps_uninstall_needs_its_own_confirm(self):
+        mon = "io.github.zombi3slayz.qdisplay.monitor"
+        self.assertEqual(self.post("/api/uninstall", {"app": "monitor"})[0], 428)
+        self.assertEqual(self.post("/api/uninstall", {"app": "monitor", "confirm": f"uninstall {HOME_PKG}"})[0], 428)
+        self.assertEqual(self.post("/api/uninstall", {"app": "monitor", "confirm": f"uninstall {mon}"})[0], 200)
+        self.assertEqual(self.post("/api/uninstall", {"package": "com.oculus.vrshell", "confirm": "x"})[0], 400)
+
+    def test_08_recovery_needs_the_phrase_and_stays_conservative(self):
+        self.assertEqual(self.post("/api/recover", {})[0], 428)
+        self.assertEqual(self.post("/api/recover", {"confirm": "recover"})[0], 428)
+        self.assertTrue(self.app.backend.installed)
+        st, r = self.post("/api/recover", {"confirm": "RECOVER"})
+        self.assertEqual(st, 200, r)
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(self.app.backend.installed)
+        titles = " | ".join(s["title"] for s in r["steps"])
+        self.assertIn("uninstall", titles)
+        self.assertNotIn("set-home", titles)
+        # nothing outside our packages was touched, and the fake only ever saw guarded commands
+        for _serial, args in self.app.backend.fake.calls:
+            if args[:1] == ("uninstall",):
+                self.assertIn(args[1], (HOME_PKG, HOME_PKG + ".qui", HOME_PKG + ".monitor"))
+            qc.guard(list(args))
+
+    def test_09_data_dirs_follow_the_sessions_convention(self):
+        self.assertTrue((self.home / "sessions").is_dir())
+        self.assertTrue((self.home / "apk-archive").is_dir())
+        self.assertTrue((self.home / "settings-backups").is_dir())
+        self.assertTrue((self.home / "device-logs").is_dir())
+        self.assertTrue((self.home / "operations.log").is_file())
+        self.assertFalse((self.home / "companion").exists())
+        st = self.c.json("GET", "/api/state")[1]
+        self.assertFalse(st["allow_protected"])
+        self.assertEqual(st["devices"][0]["kind"], "quest2")
+        self.assertFalse(st["devices"][0]["protected"])
+
+
+def core_format() -> str:
+    from qdisplay_core.constants import SETTINGS_FORMAT
+    return SETTINGS_FORMAT
+
+
+class UiWiring(unittest.TestCase):
+    def test_every_element_the_script_uses_exists(self):
+        import re
+        js = (APP_DIR / "web" / "app.js").read_text()
+        html = (APP_DIR / "web" / "index.html").read_text()
+        refs = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', js))
+        ids = set(re.findall(r'id="([A-Za-z0-9_-]+)"', html))
+        self.assertEqual(sorted(refs - ids), [])
+        for tab in re.findall(r'data-tab="([a-z]+)"', html):
+            self.assertIn(f'id="tab-{tab}"', html)
+        for needle in ("opt-unver", "opt-down", "rc-phrase", "tab-maint", "protected-note"):
+            self.assertIn(needle, html)
+        self.assertNotIn("PySide", html + js)
+        self.assertFalse((APP_DIR / "gui.py").exists())
+
+
+class ProtectedHeadset(unittest.TestCase):
+    """A Quest 3 / 3S is protected: changes are refused unless --allow-protected."""
+
+    def make(self, allow):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        app = qc.App(qc.MockBackend(kind="quest3"), Path(tmp.name) / "QDisplay", no_screens=True,
+                     allow_protected=allow)
+        self.addCleanup(app.session.close)
+        app.refresh_devices()
+        return app, Path(tmp.name)
+
+    def test_changes_refused_by_default(self):
+        app, root = self.make(False)
+        d = app.public_devices()[0]
+        self.assertEqual((d["kind"], d["protected"]), ("quest3", True))
+        apk = build_apk(root / "a" / "home.apk", HOME_PKG, 9, "0.9.0")
+        write_manifest(apk.parent / "releases.json", [("home", HOME_PKG, apk, 9, "0.9.0")])
+        for fn in (lambda: app.post_install({"path": str(apk)}),
+                   lambda: app.post_uninstall({"confirm": f"uninstall {HOME_PKG}"}),
+                   lambda: app.post_cleardata({"confirm": f"clear data {HOME_PKG}"}),
+                   lambda: app.post_recover({"confirm": "RECOVER"}),
+                   lambda: app.post_update({"app": "home"}),
+                   lambda: app.post_rollback({"confirm": f"rollback {HOME_PKG}"}),
+                   lambda: app.post_settings_restore({"file": str(apk)}),
+                   app.backend.launch if False else (lambda: app.post_launch({})),
+                   lambda: app.post_force_stop({})):
+            with self.assertRaises(qc.ApiError) as cm:
+                fn()
+            self.assertEqual(cm.exception.status, 403)
+            self.assertIn("--allow-protected", str(cm.exception))
+        self.assertTrue(app.backend.installed)  # untouched
+        self.assertTrue(app.post_settings_backup({})["ok"])  # reading / backing up is fine
+
+    def test_allow_protected_flag_lifts_the_refusal(self):
+        app, root = self.make(True)
+        apk = build_apk(root / "a" / "home.apk", HOME_PKG, 9, "0.9.0")
+        write_manifest(apk.parent / "releases.json", [("home", HOME_PKG, apk, 9, "0.9.0")])
+        self.assertTrue(app.post_install({"path": str(apk)})["ok"])
+        self.assertEqual(qc.parse_args(["--allow-protected", "--mock"]).allow_protected, True)
+        self.assertEqual(qc.parse_args(["--mock"]).allow_protected, False)
+
+
 class PlatformFixes(unittest.TestCase):
     """Windows / macOS review items that can be checked on any OS."""
 
@@ -584,6 +826,98 @@ class PlatformFixes(unittest.TestCase):
             with mock.patch.dict(os.environ, {"QDISPLAY_ADB": str(Path(tmp) / "nope")}), \
                     mock.patch.object(tl.shutil, "which", return_value="/usr/bin/adb"):
                 self.assertEqual(tl.find_adb(), "/usr/bin/adb")        # bad env falls through to PATH
+
+    def _find_scenarios(self):
+        """(platform, environment, existing files, adb on PATH) -> expected source, for teamlink and core."""
+        home = "/home/u"
+        side = Path(home) / ".local/share/SideQuest/resources/app.asar.unpacked/build/platform-tools/adb"
+        sdk = Path(home) / "Android/Sdk/platform-tools/adb"
+        pth = Path("/usr/bin/adb")
+        env = {"HOME": home, "ANDROID_HOME": home + "/Android/Sdk"}
+        return [
+            ("linux", env, {side, pth, sdk}, str(pth), "sidequest", side),
+            ("linux", env, {pth, sdk}, str(pth), "path", pth),
+            ("linux", env, {sdk}, None, "sdk", sdk),
+            ("linux", env, set(), None, None, None),
+        ]
+
+    def test_find_adb_order_sidequest_before_path_before_sdk(self):
+        for plat, env, files, on_path, source, expect in self._find_scenarios():
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(tl, "_platform", return_value=plat), \
+                    mock.patch.object(tl, "which", return_value=on_path), \
+                    mock.patch.object(Path, "is_file", lambda p: p in files), \
+                    mock.patch.object(Path, "home", return_value=Path(env["HOME"])):
+                got = tl.find_adb()
+            self.assertEqual(got, str(expect) if expect else None, (plat, files, on_path))
+
+    def test_find_adb_matches_the_shared_core(self):
+        from qdisplay_core.adb.find import find_adb as core_find
+        for plat, env, files, on_path, source, expect in self._find_scenarios():
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(tl, "_platform", return_value=plat), \
+                    mock.patch.object(tl, "which", return_value=on_path), \
+                    mock.patch.object(Path, "is_file", lambda p: p in files), \
+                    mock.patch.object(Path, "home", return_value=Path(env["HOME"])):
+                theirs = tl.find_adb()
+            loc = core_find(None, environ=env, plat=plat, is_file=lambda p: p in files, path_adb=on_path)
+            self.assertEqual(str(loc.path) if loc else None, theirs, (plat, files, on_path))
+            self.assertEqual(loc.source if loc else None, source)
+        # overrides win in both, in the same order: --adb, then $QDISPLAY_ADB, then SideQuest
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a-adb", Path(tmp) / "b-adb"
+            a.write_text("#!/bin/sh\n")
+            b.write_text("#!/bin/sh\n")
+            with mock.patch.dict(os.environ, {"QDISPLAY_ADB": str(b)}):
+                self.assertEqual(tl.find_adb(str(a)), str(a))
+                self.assertEqual(core_find(str(a)).path, a)
+                self.assertEqual(tl.find_adb(), str(b))
+                self.assertEqual(core_find(None).path, b)
+
+    def test_write_local_is_atomic_and_retries_a_locked_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "SUMMARY.md"
+            target.write_text("old\n")
+            real_replace, calls = os.replace, {"n": 0}
+
+            def locked_twice(src, dst):
+                calls["n"] += 1
+                if calls["n"] <= 2:  # Windows: a viewer holds the file open
+                    raise PermissionError("[WinError 32] file in use")
+                return real_replace(src, dst)
+
+            with mock.patch.object(tl.os, "replace", locked_twice), mock.patch.object(tl.time, "sleep"):
+                tl.atomic_write_bytes(target, b"new\n")
+            self.assertEqual(calls["n"], 3)
+            self.assertEqual(target.read_text(), "new\n")
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+
+            # permanently locked: the old content survives intact, no temp file is left, and it is an OSError
+            with mock.patch.object(tl.os, "replace", side_effect=PermissionError("locked")), \
+                    mock.patch.object(tl.time, "sleep"):
+                with self.assertRaises(PermissionError):
+                    tl.atomic_write_bytes(target, b"newer\n")
+            self.assertEqual(target.read_text(), "new\n")
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+
+    def test_write_local_never_exposes_a_half_written_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "o"
+            seen = []
+            real_replace = os.replace
+
+            def spy(src, dst):
+                seen.append((Path(src).name, Path(dst).name, Path(src).read_bytes()))
+                return real_replace(src, dst)
+
+            snap = {"events": "e\n", "status": {"screen": "home"}, "status_error": None, "crash": "",
+                    "png": b"\x89PNG\r\n\x1a\n" + b"0" * 32, "screen_note": "n"}
+            ctx = {"recent": [], "tick": 1}
+            with mock.patch.object(tl.os, "replace", spy):
+                tl.write_local(out, snap, ctx, "summary\n", {"a": 1}, final=True)
+            names = {dst for _src, dst, _data in seen}
+            self.assertTrue({"SUMMARY.md", "meta.json", "status.json", "latest.png", "ENDED.txt", "0001.png"} <= names)
+            self.assertTrue(all(src == dst + ".tmp" for src, dst, _ in seen))
+            self.assertEqual((out / "latest.png").read_bytes(), snap["png"])
+            self.assertEqual(list(out.rglob("*.tmp")), [])
 
     def test_adb_candidates_per_platform(self):
         with mock.patch.dict(os.environ, {"APPDATA": "/Users/x/AppData/Roaming", "LOCALAPPDATA": "/Users/x/AppData/Local"}):
@@ -896,6 +1230,56 @@ class CliSmoke(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_cli_sighup_shuts_down_cleanly(self):
         self._run_and_signal("SIGHUP")
+
+    @unittest.skipIf(os.name == "nt", "uses a shell-script fake adb")
+    def test_cli_entry_points_and_install_policy_through_a_fake_adb_binary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            log = tmp / "adb-calls.txt"
+            fake = tmp / "adb"
+            fake.write_text(
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                f"open({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                "a = sys.argv[1:]\n"
+                "if a[:2] == ['-s', 'Q2SERIAL']: a = a[2:]\n"
+                "if a[:1] == ['devices']:\n"
+                "    print('List of devices attached\\nQ2SERIAL device product:hollywood model:Quest_2 device:hollywood')\n"
+                "elif a[:1] == ['install']:\n"
+                "    print('Performing Streamed Install\\nSuccess')\n"
+                "elif a[:3] == ['shell', 'dumpsys', 'package']:\n"
+                "    print('Unable to find package: ' + a[3])\n"
+            )
+            fake.chmod(0o755)
+            apk = build_apk(tmp / "apks" / "home.apk", HOME_PKG, 6, "0.6.0")
+            env = {**os.environ, "QDISPLAY_HOME": str(tmp / "QDisplay")}
+            companion = APP_DIR.parent
+            def cli(*args, entry=("-m", "qdisplay_core")):
+                return subprocess.run([sys.executable, *entry, "--adb", str(fake), *args], cwd=companion, env=env,
+                                      capture_output=True, text=True, timeout=60)
+            r = cli("devices")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("Q2SERIAL", r.stdout)
+            self.assertIn(str(fake), r.stdout)
+            # no manifest: refused before adb install is ever run
+            r = cli("install", str(apk))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("manifest", r.stderr.lower())
+            self.assertNotIn("install -r", log.read_text())
+            # the explicit override installs, through the CLI wrapper script too
+            r = cli("install", str(apk), "--allow-unverified", entry=(str(APP_DIR / "qdisplay_cli.py"),))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("verified: unverified", r.stdout)
+            self.assertIn(f"-s Q2SERIAL install -r {apk}", log.read_text())
+            # with a manifest beside the APK it is verified
+            write_manifest(apk.parent / "releases.json", [("home", HOME_PKG, apk, 6, "0.6.0")])
+            r = cli("install", str(apk))
+            self.assertEqual((r.returncode, "verified: manifest" in r.stdout), (0, True), r.stderr)
+            # recovery without the phrase changes nothing
+            before = log.read_text()
+            r = cli("recover", "--confirm", "nope")
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn("uninstall", log.read_text()[len(before):])
 
     def test_summary_without_sessions(self):
         with tempfile.TemporaryDirectory() as tmp:
