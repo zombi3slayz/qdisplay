@@ -248,8 +248,10 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void monitorExtras() {
-        note("Monitor mode is the core feature. The display engine is being built separately; these values are saved now and will be read by it.\nHook: am start -a " + MonitorActivity.ACTION);
-        action("Open Monitor mode", null, () -> startActivity(new Intent(MonitorActivity.ACTION).setPackage(getPackageName())));
+        note("Monitor mode is the core feature. When the Monitor app is installed, Open Monitor mode starts it and passes these values as intent extras (size, distance, curvature, source, theme). Wired means the USB stream (adb reverse). HDMI Link is a separate optional hand-off.\nThe Monitor app also reads these labels from extras; connection settings open via " + Shortcuts.MONITOR_SETTINGS_ACTION + ".");
+        action("Open Monitor mode", null, () -> Shortcuts.launchMonitor(this));
+        if (Shortcuts.monitorInstalled(this))
+            action("Monitor connection settings", "Opens the Monitor app's settings (no extra Unknown Sources icon).", () -> startActivity(Shortcuts.monitorSettingsIntent(this)));
     }
 
     private void inputExtras() {

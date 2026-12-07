@@ -136,7 +136,8 @@ public class HomeActivity extends BaseActivity {
         if (Prefs.on(this, "home.show_tiles")) {
             LinearLayout tiles = new LinearLayout(this);
             String sp = Shortcuts.streamingPkg(this), cp = Shortcuts.capturePkg(this);
-            monitorTile = tile(tiles, "🖥", "Monitor mode", "Virtual display (preview)", true, v -> startActivity(new Intent(MonitorActivity.ACTION).setPackage(getPackageName())));
+            String monSub = Shortcuts.monitorInstalled(this) ? "Virtual display" : "Virtual display (preview)";
+            monitorTile = tile(tiles, "🖥", "Monitor mode", monSub, true, v -> Shortcuts.launchMonitor(this));
             tile(tiles, "📡", "PC streaming", sp == null ? "Not installed" : AppRepo.label(this, sp), false, v -> Shortcuts.launchStreaming(this));
             tile(tiles, "🔌", "HDMI Link", cp == null ? "Not installed" : "Wired capture", false, v -> Shortcuts.launchCapture(this));
             tile(tiles, "ᛒ", "Bluetooth", "Pair keyboard / gamepad", false, v -> Shortcuts.system(this, Settings.ACTION_BLUETOOTH_SETTINGS, "Bluetooth"));
@@ -327,7 +328,7 @@ public class HomeActivity extends BaseActivity {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Home")
                 .setItems(items, (d, w) -> {
                     if (w == 0) startActivity(new Intent(this, SettingsActivity.class));
-                    else if (w == 1) startActivity(new Intent(MonitorActivity.ACTION).setPackage(getPackageName()));
+                    else if (w == 1) Shortcuts.launchMonitor(this);
                     else if (w == 2) startActivity(new Intent(this, InputTestActivity.class));
                     else if (w == 3) loadApps();
                     else startActivity(new Intent(this, SettingsActivity.class).putExtra("section", "Home layout"));
@@ -423,7 +424,7 @@ public class HomeActivity extends BaseActivity {
         String mode = Prefs.get(this, "startup.mode");
         if (mode.equals("Monitor mode") || (mode.equals("Last used") && "monitor".equals(Prefs.str(this, "last_mode", "home")))) {
             L.i("startup: opening monitor mode");
-            startActivity(new Intent(MonitorActivity.ACTION).setPackage(getPackageName()));
+            Shortcuts.launchMonitor(this);
             return;
         }
         String when = Prefs.get(this, "startup.auto_when");

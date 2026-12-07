@@ -172,7 +172,7 @@ public abstract class BaseActivity extends Activity {
         switch (act) {
             case "HOME_SCREEN": startActivity(new Intent(this, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); break;
             case "SETTINGS": startActivity(new Intent(this, SettingsActivity.class)); break;
-            case "MONITOR": startActivity(new Intent(MonitorActivity.ACTION).setPackage(getPackageName())); break;
+            case "MONITOR": Shortcuts.launchMonitor(this); break;
             case "STREAM": Shortcuts.launchStreaming(this); break;
             case "KEY_TEST": startActivity(new Intent(this, InputTestActivity.class)); break;
             case "APP_MENU": onMenuAction(); break;

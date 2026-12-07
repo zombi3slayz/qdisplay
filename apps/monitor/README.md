@@ -72,3 +72,14 @@ apps/monitor/
 
 Please open an issue before choosing option 1 vs 2, so the home-app hook
 and this module stay in sync.
+
+
+## Current hook (home app)
+
+The receiver is still built from the sibling `/workspace/quest-monitor` tree
+(package `io.github.zombi3slayz.qdisplay.monitor`). When that APK is
+installed, the home tile launches it explicitly and passes screen settings
+as extras (see [../../docs/architecture.md](../../docs/architecture.md) and
+[../../docs/qdmp-protocol.md](../../docs/qdmp-protocol.md) §11). The
+placeholder `MonitorActivity` no longer exports an implicit MONITOR filter.
+Wired means the USB stream (`adb reverse`); HDMI Link is an optional hand-off.

@@ -59,28 +59,59 @@ and use Settings › Display › Reload.
 
 ## Monitor module contract (`apps/monitor`)
 
-- **Entry:** `Intent("io.github.zombi3slayz.qdisplay.MONITOR")`. Today it resolves
-  to `MonitorActivity`, which is exported. From adb:
-  `adb shell am start -a io.github.zombi3slayz.qdisplay.MONITOR`.
-  - Option A: ship code inside this package and replace
-    `MonitorActivity`’s body.
-  - Option B: ship a separate APK that declares the same action, and
-    point the home tile at it (`setPackage` in one place:
-    `BaseActivity` / `HomeActivity` use `MonitorActivity.ACTION`).
-- **Optional extras (proposed):** `source` = `wireless` | `wired`,
-  `stream_pkg`.
-- **Settings to read:** SharedPreferences file `qdisplay`, string
-  values:
-  - `monitor.source` (`PC wireless` / `Wired HDMI` / `Ask each time`)
-  - `display.screen_size`, `display.distance`, `display.curvature`
-  - `conn.display_pref`, `conn.stream`, `conn.capture`
-  - In a separate APK, these come from an exported settings JSON or a
-    ContentProvider, still to be added.
-- **Platform constraints:**
-  - Third-party apps cannot read UVC capture devices on current
-    Horizon OS; wired input means Meta HDMI Link for now.
-  - Wireless input can use ALVR (open source) or a custom stream
-    client.
+The receiver currently lives in a sibling tree (`/workspace/quest-monitor`,
+package `io.github.zombi3slayz.qdisplay.monitor`). It is expected to move
+into `apps/monitor` in M2. The protocol is documented in
+[qdmp-protocol.md](qdmp-protocol.md) (a copy of the Monitor
+`PROTOCOL.md`).
+
+- **Entry:** when package `io.github.zombi3slayz.qdisplay.monitor` is
+  installed, every Monitor launch site (home tile, menu, Settings ›
+  Open Monitor mode, F2 / startup.mode, remapped MONITOR action) starts
+  it **explicitly** (`setPackage` + `setClassName` of
+  `.LaunchActivity`, action `io.github.zombi3slayz.qdisplay.MONITOR`)
+  and passes the current screen settings as extras. Helper:
+  `Shortcuts.monitorIntent(context)` / `Shortcuts.launchMonitor`.
+  A `<queries>` entry names that package so this works on API 30+.
+- **Fallback:** if the Monitor APK is not installed, Home starts its
+  built-in placeholder `MonitorActivity` **by class**. The placeholder
+  is not exported and no longer declares an implicit MONITOR
+  filter, so `am start -a io.github.zombi3slayz.qdisplay.MONITOR` only
+  reaches the Monitor APK (no chooser).
+- **From adb / the companion**, prefer the explicit component:
+  `adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity`.
+- **Intent extras** (all optional; the receiver also accepts a pushed
+  `monitor-settings.json`):
+
+  | Extra | Example | Notes |
+  |---|---|---|
+  | `display.screen_size` | `Large` | Small / Medium / Large / Huge / Cinema |
+  | `display.distance` | `1.5 m` | As stored in Home settings |
+  | `display.curvature` | `Flat` | Flat / Slight / Medium / Strong |
+  | `display.theme` | `Dark` | Home theme name |
+  | `monitor.source` | `PC wired (USB)` | Home label |
+  | `source` | `usb` | Normalised: `auto` / `wireless` / `usb` / `hdmi` / `ask` |
+  | `width_m`, `distance_m`, `curvature` | `1.8` | Numeric layout (receiver-side) |
+  | `host`, `port`, `theme` | | Optional connection / look overrides |
+
+- **Wired** means the QDMP USB stream via `adb reverse` (works on
+  Quest 2). HDMI Link is a **separate optional hand-off** (the HDMI
+  Link tile, or `source=hdmi`), not the meaning of Wired. The older
+  settings value `Wired HDMI` is treated as USB.
+- **Monitor settings** (codec, bitrate, host) have no second Unknown
+  Sources icon. Home Settings › Monitor connection settings starts
+  `io.github.zombi3slayz.qdisplay.MONITOR_SETTINGS` when the APK is
+  installed; the immersive app also opens that panel from inside
+  itself. Default stream: 1080p60 H.264 at 20 Mbit/s, adjustable.
+- **Settings still stored in this app:** SharedPreferences file
+  `qdisplay`: `monitor.source` (`PC wireless` / `PC wired (USB)` /
+  `Ask each time`), `display.screen_size`, `display.distance`,
+  `display.curvature`, `conn.display_pref`, `conn.stream`,
+  `conn.capture`.
+- **Platform constraints:** third-party apps cannot read UVC capture
+  devices on current Horizon OS, so a capture card still needs Meta
+  HDMI Link. Wireless and USB both use the Monitor app's QDMP client
+  (ALVR / Virtual Desktop / Air Link remain optional hand-offs).
 - **Last mode:** Home writes the `last_mode` key (`home` / `monitor`),
   which `startup.mode = Last used` uses.
 
@@ -100,7 +131,7 @@ Windows and Linux, talking to the headset over ADB:
 - `adb install -r <apk>` for updates (same debug or release key)
 - `adb push` / `adb pull` of
   `/sdcard/Android/data/io.github.zombi3slayz.qdisplay/files/{qdisplay-settings.json,theme_tokens.json,logs/qdisplay.log}`
-- `adb shell am start -a io.github.zombi3slayz.qdisplay.MONITOR`
+- `adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity` (falls back to the in-app placeholder only when started from Home and the Monitor APK is missing)
 
 Settings import already works in-app (Developer › Import). A broadcast
 based remote import can be added later.

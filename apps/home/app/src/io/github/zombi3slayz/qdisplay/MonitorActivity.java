@@ -9,8 +9,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * Monitor mode entry point. Hook: action "io.github.zombi3slayz.qdisplay.MONITOR" (exported).
- * The Monitor module (streaming / capture / virtual screen) will replace the body of this screen.
+ * Placeholder shown only when the Monitor APK is not installed. Home launches this
+ * activity by class; it no longer exports an implicit MONITOR filter.
+ * Install the Monitor APK (io.github.zombi3slayz.qdisplay.monitor) to use the real receiver. Wired means the USB stream, not HDMI Link.
  */
 public class MonitorActivity extends BaseActivity {
     static final String ACTION = "io.github.zombi3slayz.qdisplay.MONITOR";

@@ -2,6 +2,7 @@ package io.github.zombi3slayz.qdisplay;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.provider.Settings;
 import android.widget.Toast;
 import java.util.List;
@@ -64,6 +65,70 @@ final class Shortcuts {
             return;
         }
         AppRepo.launch(c, p, null);
+    }
+
+    /** Separate Monitor APK (option B). Used only when that package is installed. */
+    static final String MONITOR_PKG = "io.github.zombi3slayz.qdisplay.monitor";
+    static final String MONITOR_LAUNCH = "io.github.zombi3slayz.qdisplay.monitor.LaunchActivity";
+    static final String MONITOR_PANEL = "io.github.zombi3slayz.qdisplay.monitor.PanelActivity";
+    static final String MONITOR_SETTINGS_ACTION = "io.github.zombi3slayz.qdisplay.MONITOR_SETTINGS";
+
+    static boolean monitorInstalled(Context c) {
+        try {
+            c.getPackageManager().getPackageInfo(MONITOR_PKG, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Launch Monitor mode. If the Monitor APK is installed, start it explicitly by package and
+     * component and pass the current screen settings as extras. Otherwise start this app's
+     * placeholder {@link MonitorActivity} by class (it no longer exports an implicit MONITOR filter).
+     */
+    static Intent monitorIntent(Context c) {
+        Intent i;
+        if (monitorInstalled(c)) {
+            i = new Intent(MonitorActivity.ACTION);
+            i.setPackage(MONITOR_PKG);
+            i.setClassName(MONITOR_PKG, MONITOR_LAUNCH);
+        } else {
+            i = new Intent(c, MonitorActivity.class);
+        }
+        putMonitorExtras(c, i);
+        return i;
+    }
+
+    static Intent monitorSettingsIntent(Context c) {
+        Intent i = new Intent(MONITOR_SETTINGS_ACTION);
+        i.setPackage(MONITOR_PKG);
+        i.setClassName(MONITOR_PKG, MONITOR_PANEL);
+        putMonitorExtras(c, i);
+        return i;
+    }
+
+    static void launchMonitor(Context c) { c.startActivity(monitorIntent(c)); }
+
+    static void putMonitorExtras(Context c, Intent i) {
+        i.putExtra("display.screen_size", Prefs.get(c, "display.screen_size"));
+        i.putExtra("display.distance", Prefs.get(c, "display.distance"));
+        i.putExtra("display.curvature", Prefs.get(c, "display.curvature"));
+        i.putExtra("display.theme", Prefs.get(c, "display.theme"));
+        i.putExtra("monitor.source", Prefs.get(c, "monitor.source"));
+        i.putExtra("source", monitorSourceExtra(c));
+    }
+
+    /** Normalised source for the Monitor APK. "Wired" is the USB stream, not HDMI Link. */
+    static String monitorSourceExtra(Context c) {
+        String ms = Prefs.get(c, "monitor.source");
+        String pref = Prefs.get(c, "conn.display_pref");
+        String v = (ms == null ? "" : ms).toLowerCase();
+        if (v.contains("ask") || "Ask".equals(pref)) return "ask";
+        if (v.contains("wireless") || "Wireless".equals(pref)) return "wireless";
+        if (v.contains("hdmi") && !v.contains("wired")) return "hdmi";
+        if (v.contains("wired") || v.contains("usb") || "Wired".equals(pref)) return "usb";
+        return "auto";
     }
 
     static void system(Context c, String action, String what) {

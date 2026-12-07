@@ -28,7 +28,7 @@ final class Prefs {
 
     static {
         // Display
-        d("Monitor", "monitor.source", "Monitor source", PLACEHOLDER, "PC wireless", "Used by the Monitor module (in development).", "PC wireless", "Wired HDMI", "Ask each time");
+        d("Monitor", "monitor.source", "Monitor source", PLACEHOLDER, "PC wireless", "Wired is the USB stream (adb reverse) to the Monitor app, which works on Quest 2. HDMI Link is a separate optional hand-off on the HDMI Link tile.", "PC wireless", "PC wired (USB)", "Ask each time");
         d("Monitor", "display.screen_size", "Virtual screen size", PLACEHOLDER, "Large", "Saved for the future display engine. Quest controls 2D panel size today.", "Small", "Medium", "Large", "Huge", "Cinema");
         d("Monitor", "display.distance", "Screen distance", PLACEHOLDER, "1.5 m", "Saved for the future display engine.", "0.8 m", "1.0 m", "1.5 m", "2.0 m", "3.0 m");
         d("Monitor", "display.curvature", "Screen curvature", PLACEHOLDER, "Flat", "Saved for the future display engine.", "Flat", "Slight", "Medium", "Strong");

@@ -15,6 +15,8 @@
     <!-- Package visibility (Android 11+): see every launchable app, 2D and VR. -->
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /></intent>
+        <!-- Package visibility (API 30+): detect the Monitor APK and launch it explicitly. -->
+        <package android:name="io.github.zombi3slayz.qdisplay.monitor" />
     </queries>
 
     <application android:name=".QApp" android:label="QDisplay" android:icon="@drawable/ic_launcher"
@@ -32,14 +34,11 @@
             <!--HOME_FILTER-->
         </activity>
 
-        <!-- Monitor mode hook: adb shell am start -a io.github.zombi3slayz.qdisplay.MONITOR -->
-        <activity android:name=".MonitorActivity" android:exported="true"
-            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">
-            <intent-filter>
-                <action android:name="io.github.zombi3slayz.qdisplay.MONITOR" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
+        <!-- Placeholder only. Not exported and no implicit MONITOR filter, so it does not
+             share a chooser with the Monitor APK. Home launches it by class when that APK
+             is missing. The Monitor APK owns action io.github.zombi3slayz.qdisplay.MONITOR. -->
+        <activity android:name=".MonitorActivity" android:exported="false"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode" />
         <!-- Team link control (contract v1). Exported so `adb shell am broadcast -p io.github.zombi3slayz.qdisplay` can reach it. -->
         <receiver android:name=".TeamLinkReceiver" android:exported="true">
             <intent-filter>

@@ -73,7 +73,7 @@ final class Tutorial {
         switch (dest) {
             case SETTINGS: i = new Intent(a, SettingsActivity.class); break;
             case INPUT: i = new Intent(a, InputTestActivity.class); break;
-            case MONITOR: i = new Intent(MonitorActivity.ACTION).setPackage(a.getPackageName()); break;
+            case MONITOR: i = Shortcuts.monitorIntent(a); break;
             default: i = new Intent(a, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("no_startup", true);
         }
         a.startActivity(i);
