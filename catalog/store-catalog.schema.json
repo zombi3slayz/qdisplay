@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.org/qdisplay/store-catalog.schema.json",
+  "$id": "https://raw.githubusercontent.com/zombi3slayz/qdisplay/main/catalog/store-catalog.schema.json",
   "title": "QDisplay Store catalog entry (DRAFT v1)",
   "description": "One JSON file per app at catalog/apps/<id>.json. Facts only (CC0 data). Never contains APK binaries. Input-support levels carry a source and confidence so the store can filter honestly and show 'unknown' instead of guessing.",
   "type": "object",
