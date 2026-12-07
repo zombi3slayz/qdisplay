@@ -60,10 +60,27 @@ def parse_gist_id(raw: str) -> str:
     raise ValueError(f"not a gist id or URL: {raw}")
 
 
+def which(cmd: str) -> str | None:
+    """shutil.which, but never search the current directory on Windows. See teamlink.which."""
+    if os.name != "nt":
+        return shutil.which(cmd)
+    key = "NoDefaultCurrentDirectoryInExePath"
+    existed = key in os.environ
+    old = os.environ.get(key)
+    os.environ[key] = "1"
+    try:
+        return shutil.which(cmd)
+    finally:
+        if existed:
+            os.environ[key] = old  # type: ignore[assignment]
+        else:
+            os.environ.pop(key, None)
+
+
 def _gh_bin() -> str | None:
     """Find the GitHub CLI: PATH first, then common install spots (a GUI-launched or
     just-installed shell often lacks Homebrew's / the Windows installer's PATH entry)."""
-    found = shutil.which("gh") or shutil.which("gh.exe")
+    found = which("gh") or which("gh.exe")
     if found:
         return found
     cands: list[Path] = []

@@ -21,6 +21,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import shutil
 import signal
 import ssl
@@ -380,6 +381,29 @@ def _as_adb(value: str) -> str | None:
     return str(path) if path.is_file() else None
 
 
+def which(cmd: str) -> str | None:
+    """shutil.which, but never search the current directory on Windows.
+
+    Windows prepends cwd to PATH inside shutil.which unless the process has
+    NoDefaultCurrentDirectoryInExePath set, so a planted adb.exe or gh.exe in
+    the working directory would win over PATH. Linux and macOS already skip cwd
+    unless it is explicitly on PATH; this helper leaves that alone.
+    """
+    if os.name != "nt":
+        return shutil.which(cmd)
+    key = "NoDefaultCurrentDirectoryInExePath"
+    existed = key in os.environ
+    old = os.environ.get(key)
+    os.environ[key] = "1"
+    try:
+        return shutil.which(cmd)
+    finally:
+        if existed:
+            os.environ[key] = old  # type: ignore[assignment]
+        else:
+            os.environ.pop(key, None)
+
+
 def find_adb(explicit: str | None = None) -> str | None:
     """Find adb. Order: --adb, $QDISPLAY_ADB, PATH, SideQuest, Android SDK, QDisplay's own platform-tools."""
     adb_name = "adb.exe" if _platform() == "windows" else "adb"
@@ -395,7 +419,7 @@ def find_adb(explicit: str | None = None) -> str | None:
         if found:
             return found
         sys.stderr.write(f"warning: QDISPLAY_ADB is not an adb binary: {env}\n")
-    found = shutil.which(adb_name) or shutil.which("adb")
+    found = which(adb_name) or which("adb")
     if found:
         return found
     for path in adb_candidates():
@@ -431,6 +455,27 @@ def run_cmd(
         env=merged,
         **popen_kwargs(with_stdin=input_bytes is not None),
     )
+
+
+_REMOTE_SAFE = re.compile(r"^[A-Za-z0-9_./-]+$")
+
+
+def pull_remote_argv(remote: str, tail_bytes: int | None = None) -> list[str]:
+    """adb exec-out argv to read a file from the device.
+
+    The script is sent as a *single* exec-out argument (``sh -c '...'``) so that
+    adb clients which join argv with spaces and re-parse (historically true of
+    some Windows builds) cannot break the command. The path must be a plain
+    POSIX path; teamlink only passes STATUS_REMOTE, EVENTS_REMOTE or CRASH_REMOTE.
+    """
+    if not _REMOTE_SAFE.fullmatch(remote) or ".." in remote:
+        raise ValueError(f"refusing unsafe remote path: {remote!r}")
+    if tail_bytes:
+        script = f"tail -c {int(tail_bytes)} -- {remote} 2>/dev/null || true"
+    else:
+        script = f"cat -- {remote} 2>/dev/null || true"
+    # script has no single quotes (the path is allow-listed), so this quoting is safe.
+    return ["exec-out", f"sh -c '{script}'"]
 
 
 class AdbError(RuntimeError):
@@ -489,12 +534,7 @@ class Adb:
         return out
 
     def pull_bytes(self, remote: str, tail_bytes: int | None = None) -> bytes | None:
-        if tail_bytes:
-            proc = self.run(
-                ["exec-out", "sh", "-c", f"tail -c {int(tail_bytes)} -- '{remote}' 2>/dev/null || true"]
-            )
-        else:
-            proc = self.run(["exec-out", "sh", "-c", f"cat -- '{remote}' 2>/dev/null || true"])
+        proc = self.run(pull_remote_argv(remote, int(tail_bytes) if tail_bytes else None))
         if proc.returncode != 0:
             return None
         data = proc.stdout
@@ -511,6 +551,60 @@ class Adb:
         if proc.returncode != 0 or not proc.stdout.startswith(PNG_SIG):
             return None
         return proc.stdout
+
+
+# CTRL_CLOSE_EVENT / logoff / shutdown. Ctrl+C and Ctrl+Break stay with signal handlers.
+_CTRL_CLOSE, _CTRL_LOGOFF, _CTRL_SHUTDOWN = 2, 5, 6
+# ctypes callbacks are GC'd if nothing holds them, which would silently drop the hook.
+_console_ctrl_refs: list[Any] = []
+
+
+def console_ctrl_handled(ctrl_type: int) -> bool:
+    """True for events that mean the console is going away (not Ctrl+C / Ctrl+Break)."""
+    return ctrl_type in (_CTRL_CLOSE, _CTRL_LOGOFF, _CTRL_SHUTDOWN)
+
+
+def install_console_close_handler(callback: Callable[[], None] | None = None) -> bool:
+    """On Windows, run *callback* (or interrupt the main thread) when the console
+    window is closed, or at logoff/shutdown, so TEAMLINK_OFF and the session
+    summary still get written. Returns True if the hook was installed.
+
+    No-op on Linux/macOS (those already deliver SIGHUP / SIGTERM). Safe to call
+    more than once. Does not hook Ctrl+C or Ctrl+Break, which the signal
+    handlers already cover.
+    """
+    if os.name != "nt":
+        return False
+    try:
+        import _thread
+        import ctypes
+        from ctypes import wintypes
+
+        HandlerRoutine = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+        def _handler(ctrl_type: int) -> bool:
+            if not console_ctrl_handled(int(ctrl_type)):
+                return False
+            try:
+                if callback is not None:
+                    callback()
+                else:
+                    _thread.interrupt_main()
+            except Exception:
+                try:
+                    _thread.interrupt_main()
+                except Exception:
+                    pass
+            return True  # Windows then gives the process a few seconds to exit
+
+        c_handler = HandlerRoutine(_handler)
+        if not ctypes.windll.kernel32.SetConsoleCtrlHandler(c_handler, True):
+            return False
+        # Keep both the ctypes object (must not be GC'd) and the Python function (tests).
+        _console_ctrl_refs.append((c_handler, _handler))
+        return True
+    except Exception:
+        return False
 
 
 def pick_device(devices: list[dict[str, str]], serial: str | None) -> dict[str, str]:
@@ -622,7 +716,7 @@ def mock_events(tick: int) -> str:
 def _gh_bin() -> str | None:
     """Find the GitHub CLI: PATH first, then common install spots (a GUI-launched or
     just-installed shell often lacks Homebrew's / the Windows installer's PATH entry)."""
-    found = shutil.which("gh") or shutil.which("gh.exe")
+    found = which("gh") or which("gh.exe")
     if found:
         return found
     cands: list[Path] = []
@@ -1292,6 +1386,7 @@ def main(
         for _name in ("SIGTERM", "SIGBREAK"):
             if hasattr(signal, _name):
                 signal.signal(getattr(signal, _name), shutdown)
+        install_console_close_handler()
     except Exception:
         pass
 

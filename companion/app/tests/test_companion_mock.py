@@ -83,8 +83,10 @@ class GuardTests(unittest.TestCase):
             ["shell", "am", "start", "-a", "io.github.zombi3slayz.qdisplay.MONITOR"],
             ["shell", "am", "broadcast", "-p", qc.PACKAGE, "-a", "io.github.zombi3slayz.qdisplay.TEAMLINK_ON"],
             ["exec-out", "screencap", "-p"], qc.logcat_args(False), qc.logcat_args(True),
+            qc.pull_args(qc.tl.STATUS_REMOTE, None),
+            qc.pull_args(qc.tl.EVENTS_REMOTE, 65536),
+            # legacy three-argv form is still accepted
             ["exec-out", "sh", "-c", f"cat -- '{qc.tl.STATUS_REMOTE}' 2>/dev/null || true"],
-            ["exec-out", "sh", "-c", f"tail -c 65536 -- '{qc.tl.EVENTS_REMOTE}' 2>/dev/null || true"],
         ):
             qc.guard(args)
 
@@ -720,6 +722,133 @@ class PlatformFixes(unittest.TestCase):
             for f in (Path(tmp) / "o").glob("*.*"):
                 if f.suffix in (".md", ".json", ".jsonl", ".log", ".txt"):
                     self.assertNotIn(b"\r", f.read_bytes(), f.name)
+
+
+
+    def test_which_skips_cwd_on_windows(self):
+        # On Windows the helper must set NoDefaultCurrentDirectoryInExePath around
+        # shutil.which, then restore whatever was there (or unset it).
+        seen = {}
+
+        def fake_which(cmd):
+            seen["flag"] = os.environ.get("NoDefaultCurrentDirectoryInExePath")
+            seen["cmd"] = cmd
+            return "C:\\tools\\" + cmd
+
+        os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        try:
+            with mock.patch.object(tl.os, "name", "nt"), mock.patch.object(tl.shutil, "which", side_effect=fake_which):
+                self.assertEqual(tl.which("adb.exe"), "C:\\tools\\adb.exe")
+            self.assertEqual(seen["flag"], "1")
+            self.assertNotIn("NoDefaultCurrentDirectoryInExePath", os.environ)
+            # an existing value is restored
+            os.environ["NoDefaultCurrentDirectoryInExePath"] = "already"
+            with mock.patch.object(tl.os, "name", "nt"), mock.patch.object(tl.shutil, "which", return_value="x"):
+                self.assertEqual(tl.which("gh.exe"), "x")
+            self.assertEqual(os.environ["NoDefaultCurrentDirectoryInExePath"], "already")
+        finally:
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        # Linux/macOS: which is shutil.which, and the flag is left alone
+        if os.name != "nt":
+            self.assertEqual(tl.which("python3") or tl.which("python"),
+                             __import__("shutil").which("python3") or __import__("shutil").which("python"))
+        # read_session has the same helper
+        os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        with mock.patch.object(rs.os, "name", "nt"), mock.patch.object(rs.shutil, "which", side_effect=fake_which):
+            self.assertTrue(rs.which("gh.exe").endswith("gh.exe"))
+        self.assertNotIn("NoDefaultCurrentDirectoryInExePath", os.environ)
+
+    def test_pull_remote_is_one_exec_out_arg(self):
+        args = tl.pull_remote_argv(tl.STATUS_REMOTE)
+        self.assertEqual(args[0], "exec-out")
+        self.assertEqual(len(args), 2, args)
+        self.assertTrue(args[1].startswith("sh -c '") and args[1].endswith("'"), args[1])
+        self.assertIn(tl.STATUS_REMOTE, args[1])
+        qc.guard(args)
+        qc.guard(tl.pull_remote_argv(tl.EVENTS_REMOTE, 65536))
+        qc.guard(tl.pull_remote_argv(tl.CRASH_REMOTE))
+        self.assertEqual(qc.pull_args(tl.STATUS_REMOTE, None), tl.pull_remote_argv(tl.STATUS_REMOTE))
+        self.assertEqual(qc.pull_args(tl.EVENTS_REMOTE, 64), tl.pull_remote_argv(tl.EVENTS_REMOTE, 64))
+        self.assertIn("tail -c 64", tl.pull_remote_argv(tl.EVENTS_REMOTE, 64)[1])
+        with self.assertRaises(ValueError):
+            tl.pull_remote_argv("/sdcard/foo'; rm -rf /")
+        with self.assertRaises(ValueError):
+            tl.pull_remote_argv("/sdcard/../status.json")
+        with self.assertRaises(ValueError):
+            tl.pull_remote_argv("status.json; reboot")
+
+    def test_downloads_dir_uses_windows_known_folder(self):
+        # Not Windows here: the ctypes lookup must be skipped.
+        if os.name != "nt":
+            self.assertIsNone(qc.windows_downloads_dir())
+        redirected = Path("/Users/x/OneDrive/Downloads")
+        with mock.patch.object(qc, "windows_downloads_dir", return_value=redirected):
+            self.assertEqual(qc.user_downloads_dir(), redirected)
+        with mock.patch.object(qc, "windows_downloads_dir", return_value=None):
+            self.assertEqual(qc.user_downloads_dir(), Path.home() / "Downloads")
+        # default_apk_folder: artifacts, then home/apks, then the (possibly redirected) Downloads.
+        # Patch REPO_ROOT so the real checkout's artifacts/ folder cannot win.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            fake_root = tmp / "repo"
+            downloads = tmp / "OneDrive" / "Downloads"
+            downloads.mkdir(parents=True)
+            home = tmp / "QDisplay"
+            home.mkdir()
+            with mock.patch.object(qc, "REPO_ROOT", fake_root),                     mock.patch.object(qc, "user_downloads_dir", return_value=downloads):
+                app = qc.App(qc.MockBackend(), home)
+                try:
+                    self.assertEqual(app.default_apk_folder(), downloads)  # no artifacts, no apks
+                    (home / "apks").mkdir()
+                    self.assertEqual(app.default_apk_folder(), home / "apks")
+                    (fake_root / "artifacts").mkdir(parents=True)
+                    self.assertEqual(app.default_apk_folder(), fake_root / "artifacts")
+                finally:
+                    app.session.close()
+
+    def test_console_close_handler(self):
+        # Off Windows this is a no-op (SIGHUP/SIGTERM already cover close/logout).
+        if os.name != "nt":
+            self.assertFalse(tl.install_console_close_handler())
+        self.assertTrue(tl.console_ctrl_handled(2))   # CTRL_CLOSE_EVENT
+        self.assertTrue(tl.console_ctrl_handled(5))   # CTRL_LOGOFF_EVENT
+        self.assertTrue(tl.console_ctrl_handled(6))   # CTRL_SHUTDOWN_EVENT
+        self.assertFalse(tl.console_ctrl_handled(0))  # Ctrl+C
+        self.assertFalse(tl.console_ctrl_handled(1))  # Ctrl+Break
+        # Installing on a fake Windows kernel32: hook is registered and kept alive,
+        # close events fire the callback, Ctrl+C is left to the signal handlers.
+        # (ctypes.WINFUNCTYPE exists only on Windows; the hook's Python function is
+        # stored next to the ctypes callback so we can call it here.)
+        fired: list[int] = []
+        fake_kernel = mock.Mock()
+        fake_kernel.SetConsoleCtrlHandler.return_value = 1
+        fake_windll = mock.Mock()
+        fake_windll.kernel32 = fake_kernel
+        ctypes_mod = __import__("ctypes")
+        # A stand-in for WINFUNCTYPE that just returns the Python function.
+        def fake_winfunctype(*_a, **_k):
+            return lambda fn: fn
+
+        n_refs = len(tl._console_ctrl_refs)
+        with mock.patch.object(tl.os, "name", "nt"),                 mock.patch.object(ctypes_mod, "windll", fake_windll, create=True),                 mock.patch.object(ctypes_mod, "WINFUNCTYPE", fake_winfunctype, create=True):
+            self.assertTrue(tl.install_console_close_handler(lambda: fired.append(1)))
+        self.assertTrue(fake_kernel.SetConsoleCtrlHandler.called)
+        add_flag = fake_kernel.SetConsoleCtrlHandler.call_args[0][1]
+        self.assertTrue(add_flag)
+        self.assertGreater(len(tl._console_ctrl_refs), n_refs)
+        handler = tl._console_ctrl_refs[-1][1]
+        self.assertTrue(handler(2))
+        self.assertEqual(fired, [1])
+        self.assertFalse(handler(0))  # Ctrl+C ignored
+        self.assertEqual(fired, [1])
+        self.assertTrue(handler(5))
+        self.assertEqual(fired, [1, 1])
+        # a failed SetConsoleCtrlHandler must not keep a dangling ref or claim success
+        fake_kernel.SetConsoleCtrlHandler.return_value = 0
+        n_refs = len(tl._console_ctrl_refs)
+        with mock.patch.object(tl.os, "name", "nt"),                 mock.patch.object(ctypes_mod, "windll", fake_windll, create=True),                 mock.patch.object(ctypes_mod, "WINFUNCTYPE", fake_winfunctype, create=True):
+            self.assertFalse(tl.install_console_close_handler(lambda: None))
+        self.assertEqual(len(tl._console_ctrl_refs), n_refs)
 
 
 class CliSmoke(unittest.TestCase):

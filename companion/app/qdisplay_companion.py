@@ -86,10 +86,13 @@ _SHELL_ALLOWED = [
     re.compile(rf"^am broadcast -p {_PKG} -a {_PKG}\.TEAMLINK_(ON|OFF|SNAPSHOT)$"),
     re.compile(r"^ip -f inet addr show wlan0$"),
 ]
+_TEAMLINK_FILE = rf"/sdcard/Android/data/{_PKG}/files/teamlink/[A-Za-z0-9_.-]+"
 _EXEC_OUT_ALLOWED = [
     re.compile(r"^screencap -p$"),
-    re.compile(rf"^sh -c (cat|tail -c [0-9]+) -- '/sdcard/Android/data/{_PKG}/files/teamlink/"
-               r"[A-Za-z0-9_.-]+' 2>/dev/null \|\| true$"),
+    # Preferred: one exec-out argument, sh -c 'cat -- /path ...'
+    re.compile(rf"^sh -c '(?:cat|tail -c [0-9]+) -- {_TEAMLINK_FILE} 2>/dev/null \|\| true'$"),
+    # Legacy three-argv form (still accepted so older callers keep working)
+    re.compile(rf"^sh -c (?:cat|tail -c [0-9]+) -- '{_TEAMLINK_FILE}' 2>/dev/null \|\| true$"),
 ]
 _DENY = re.compile(
     r"\b(fastboot|flash|flashing|bootloader|reboot|recovery|sideload|oem|unlock|wipe|"
@@ -173,9 +176,7 @@ def guard(args: list[str]) -> None:
 
 def pull_args(remote: str, tail: int | None) -> list[str]:
     """The exact adb args teamlink's Adb.pull_bytes uses (so the mock runs the same guard)."""
-    inner = (f"tail -c {int(tail)} -- '{remote}' 2>/dev/null || true" if tail
-             else f"cat -- '{remote}' 2>/dev/null || true")
-    return ["exec-out", "sh", "-c", inner]
+    return tl.pull_remote_argv(remote, int(tail) if tail else None)
 
 
 class GuardedAdb(tl.Adb):
@@ -292,6 +293,57 @@ def atomic_write(path: Path, data: bytes | str) -> None:
     path.write_bytes(data)
 
 
+# FOLDERID_Downloads = {374DE290-123F-4565-9164-39C4925E467B}
+_FOLDERID_DOWNLOADS = (0x374DE290, 0x123F, 0x4565, bytes([0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B]))
+
+
+def windows_downloads_dir() -> Path | None:
+    """The user's Downloads folder on Windows, even when OneDrive or policy has redirected it.
+
+    Uses SHGetKnownFolderPath. Returns None on other platforms, or if the call fails
+    (the caller then falls back to ~/Downloads).
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", wintypes.BYTE * 8),
+            ]
+
+        fid = GUID(
+            _FOLDERID_DOWNLOADS[0],
+            _FOLDERID_DOWNLOADS[1],
+            _FOLDERID_DOWNLOADS[2],
+            (wintypes.BYTE * 8).from_buffer_copy(_FOLDERID_DOWNLOADS[3]),
+        )
+        path_ptr = ctypes.c_wchar_p()
+        hr = ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(fid), 0, None, ctypes.byref(path_ptr)
+        )
+        if hr != 0 or not path_ptr.value:
+            return None
+        value = path_ptr.value
+        try:
+            ctypes.windll.ole32.CoTaskMemFree(path_ptr)
+        except Exception:
+            pass
+        return Path(value)
+    except Exception:
+        return None
+
+
+def user_downloads_dir() -> Path:
+    """The user's Downloads folder, including a redirected one on Windows."""
+    return windows_downloads_dir() or (Path.home() / "Downloads")
+
+
 def default_home() -> Path:
     env = os.environ.get("QDISPLAY_HOME")
     return Path(env).expanduser() if env else Path.home() / "QDisplay"
@@ -332,7 +384,7 @@ def _windows_scrcpy_candidates() -> list[Path]:
 
 
 def find_scrcpy() -> str | None:
-    found = shutil.which("scrcpy") or shutil.which("scrcpy.exe")
+    found = tl.which("scrcpy") or tl.which("scrcpy.exe")
     if found:
         return found
     home = Path.home()
@@ -1402,7 +1454,7 @@ class App:
         return {"ok": True, "ip": ip}
 
     def default_apk_folder(self) -> Path:
-        for cand in (REPO_ROOT / "artifacts", self.home / "apks", Path.home() / "Downloads"):
+        for cand in (REPO_ROOT / "artifacts", self.home / "apks", user_downloads_dir()):
             if cand.is_dir():
                 return cand
         return self.home / "apks"
@@ -2025,6 +2077,9 @@ def main(argv: list[str] | None = None) -> int:
                 signal.signal(sig, on_term)
             except (ValueError, OSError):
                 pass
+    # Closing the console window is not a signal on Windows; hook it so shutdown
+    # (TEAMLINK_OFF + session.md) still runs. No-op on Linux/macOS.
+    tl.install_console_close_handler()
     try:
         server.serve_forever(poll_interval=0.3)
     except KeyboardInterrupt:
