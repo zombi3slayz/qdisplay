@@ -20,7 +20,7 @@ A later implementation should:
 * Leave INPUT (0x20) off in milestone 1.
 
 The Monitor headset app is always the TCP *client*; this process is the
-server. The canonical spec is ``PROTOCOL.md`` in the Monitor tree. The
+server. The canonical spec is ``docs/qdmp-protocol.md``. The
 product sender is our GStreamer-based ``VideoSender``; the reference tool
 ``quest-monitor/tools/qdmp_sender.py`` stays a test/reference sender.
 Until that encoder is wired up, :class:`VideoSenderStub` records
@@ -87,7 +87,7 @@ class SessionGate:
         """Returns ``(True, None)`` if ``peer`` is now the active client, else ``(False, busy_message_bytes)``.
 
         The caller sends the bytes to the rejected client and closes it; the
-        active session is untouched. (PROTOCOL.md v1 draft said a new HELLO
+        active session is untouched. (the v1 draft of docs/qdmp-protocol.md said a new HELLO
         replaces the old session; the lead's answer for M1 is one client + busy.)
         """
         if self.active is None or self.active == peer:

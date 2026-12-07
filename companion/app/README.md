@@ -166,6 +166,15 @@ the latest `session.md`.
   clear-data, launch, force-stop, recovery and settings restore are refused with
   a 403 unless you start the app with `--allow-protected`. Reading and backing up
   still work.
+- Recovery never runs `cmd package set-home-activity` (no guessed component names).
+  It only clears our package as the HOME role holder if it is the current default,
+  then re-enables `com.oculus.vrshell` if that package is disabled, and uninstalls
+  our three apps.
+- HTTP status from the API:
+  **422** is a bad or unverified request (missing or mismatched releases manifest,
+  invalid APK, a settings file the bridge cannot accept);
+  **403** is a policy refusal (Quest 3 / 3S protection, a command the adb allow-list
+  refused, a missing token, or a non-loopback `Host`).
 - It never touches firmware or system settings. **No flashing, ever.**
 - Data lives beside the sessions folder: `~/QDisplay/{sessions, uploads,
   apk-archive, settings-backups, device-logs, operations.log, releases.json}`

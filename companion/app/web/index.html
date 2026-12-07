@@ -153,7 +153,7 @@
     </div>
     <div class="card">
       <h2>Recovery</h2>
-      <p class="muted small">Uninstalls <code>io.github.zombi3slayz.qdisplay</code>, <code>.qui</code> and <code>.monitor</code> (app data included), clears our app as the default Home if it was set, and re-enables <code>com.oculus.vrshell</code> only if it had been disabled. It never flashes, factory-resets, or changes anything else.</p>
+      <p class="muted small">Uninstalls <code>io.github.zombi3slayz.qdisplay</code>, <code>.qui</code> and <code>.monitor</code> (app data included), clears our app as the default Home if it was set, and re-enables <code>com.oculus.vrshell</code> only if it had been disabled. It never sets a home activity (no guessed component names), and never flashes, factory-resets, or changes anything else.</p>
       <label class="lbl" for="rc-phrase">Type RECOVER to enable the button</label>
       <div class="row"><input id="rc-phrase" type="text" autocomplete="off" aria-label="Confirmation phrase"><button id="rc-go" class="btn danger-o" disabled>Run recovery</button></div>
       <pre id="rc-out" class="out" hidden></pre>

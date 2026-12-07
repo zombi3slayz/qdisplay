@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """QDMP v1 framing constants and helpers.
 
-The canonical spec is ``PROTOCOL.md`` in the Monitor tree (quest-monitor);
+The canonical spec is ``docs/qdmp-protocol.md`` (the repo's copy of QDMP,
+synced from the Monitor tree until Monitor moves to ``apps/monitor`` in M2);
 this module only mirrors the wire constants. It matches
 ``io.github.zombi3slayz.qdisplay.monitor.Proto`` and the reference sender
 ``quest-monitor/tools/qdmp_sender.py`` (big-endian header, magic ``QD``).
@@ -34,7 +35,7 @@ INPUT = 0x20  # off in milestone 1 (HELLO input_backchannel=false, CONFIG input=
 AUDIO_FIRST = 0x30
 AUDIO_LAST = 0x3F
 
-# CONTROL {"type":"error","code":...}: the small, closed set from PROTOCOL.md.
+# CONTROL {"type":"error","code":...}: the small, closed set from docs/qdmp-protocol.md.
 ERROR_VERSION = "version"
 ERROR_BUSY = "busy"
 ERROR_CODEC = "codec"

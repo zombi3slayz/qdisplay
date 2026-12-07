@@ -4,8 +4,9 @@
 
 Conservative by design. We never flash firmware, never factory-reset, and
 never disable system packages. If our home app was registered as a launcher
-(the optional launcher build variant), we try to clear that default and
-re-enable ``com.oculus.vrshell`` only if it is disabled.
+(the optional launcher build variant), we try to clear that default (the HOME
+role only; we never run ``set-home-activity`` or guess a replacement component)
+and re-enable ``com.oculus.vrshell`` only if it is disabled.
 
 Confirmation phrase: ``RECOVER`` (CLI ``--confirm RECOVER``; the dashboard asks for the same phrase).
 """

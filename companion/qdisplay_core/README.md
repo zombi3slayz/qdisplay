@@ -97,7 +97,7 @@ exported, or pushed.
 3. `adb shell pm list packages -d`; only if `com.oculus.vrshell` is listed as disabled: `adb shell pm enable com.oculus.vrshell`.
 4. `adb uninstall` of each of the three QDisplay packages (already absent counts as done).
 
-No flashing, no factory reset, no bootloader, no `settings`/`setprop`, nothing outside our packages.
+No flashing, no factory reset, no bootloader, no `settings`/`setprop`, nothing outside our packages. Recovery **never runs** `cmd package set-home-activity`: a replacement home component is never guessed. Clearing our package as the HOME role holder (when it is the current default) and re-enabling `com.oculus.vrshell` only if it is disabled is enough; the system keeps or restores its own home.
 
 ## What the guard allows
 
@@ -125,6 +125,13 @@ A Quest 3 / 3S is **protected**: mutating commands
 are refused unless you pass `--allow-protected` (dashboard: start it with `--allow-protected`). Detection reads
 `model` / `device` / `product` from `adb devices -l` and `getprop` (`hollywood` is Quest 2, `eureka` Quest 3, `seacliff` Quest Pro).
 
+## Dashboard HTTP status
+
+The web dashboard (`../app/`) maps core outcomes to these HTTP codes (the CLI uses exit status 0 or 1 instead):
+
+* **422** — bad or unverified request: missing or mismatched releases manifest, invalid APK, or a settings file the bridge cannot accept.
+* **403** — policy refusal: a Quest 3 / 3S without `--allow-protected`, a command the adb allow-list refused, or a missing token / non-loopback `Host`.
+
 ## Data folders
 
 Everything sits under `~/QDisplay/` (override with `$QDISPLAY_HOME`, or `--home` in the dashboard), next to the dashboard's
@@ -136,8 +143,7 @@ sessions/ uploads/ apk-archive/ settings-backups/ device-logs/ operations.log re
 
 ## Video sender
 
-The wire format is **QDMP**; the canonical spec is `PROTOCOL.md` in the Monitor app's tree. `video/protocol.py` only mirrors
-its constants. Decisions that shape this side:
+The wire format is **QDMP**; the canonical spec is [`docs/qdmp-protocol.md`](../../docs/qdmp-protocol.md) (the repo's copy, synced from the Monitor tree's `PROTOCOL.md` until Monitor moves to `apps/monitor` in M2; that file lands with the Monitor commit, so the link may dangle until this branch is rebased). `video/protocol.py` only mirrors its constants. Decisions that shape this side:
 
 * The PC is the TCP server (47800; UDP discovery 47801; mDNS `_qdmp._tcp` with TXT `version`, `port`, `name`, `codecs`, `auth`).
   `announce_payload` and `mdns_txt` build them; the name is human readable and carries no serial or account id.

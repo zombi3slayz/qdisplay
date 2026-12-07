@@ -97,7 +97,7 @@ LOGCAT_TAGS = ("QDisplay", "QDMonitor", "QUI")
 # Environment override for the adb binary (same name as the web companion).
 ADB_ENV = "QDISPLAY_ADB"
 
-# Default TCP / discovery ports for QDMP v1 (see PROTOCOL.md (quest-monitor)).
+# Default TCP / discovery ports for QDMP v1 (see docs/qdmp-protocol.md).
 QDMP_TCP_PORT = 47800
 QDMP_UDP_PORT = 47801
 QDMP_MDNS_TYPE = "_qdmp._tcp.local."

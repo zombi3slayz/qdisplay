@@ -132,11 +132,11 @@ Linux, Windows and macOS, Python (standard library only), talking to the headset
   a Quest 2 (a Quest 3 / 3S is protected), installs / updates / rolls back our three APKs against a
   `qdisplay-releases-v1` manifest (SHA-256 + versionCode), backs up and stages settings through the app's
   `EXPORT_SETTINGS` / `IMPORT_SETTINGS` bridge (secrets never leave the app, the headset asks for confirmation on import),
-  pulls logs, and offers a conservative recovery. Every adb command passes one allow-list (`guard.py`).
+  pulls logs, and offers a conservative recovery (it never runs `set-home-activity`: no guessed home component). Every adb command passes one allow-list (`guard.py`).
 - `companion/app/`: the local web dashboard on top of that core, plus Team link session logs.
 - `companion/teamlink/`: Team link sharing.
 - `adb shell am start -n io.github.zombi3slayz.qdisplay.monitor/.LaunchActivity` (falls back to the in-app placeholder only when started from Home and the Monitor APK is missing), and `adb reverse tcp:47800 tcp:47800` for the wired
-  Monitor stream (protocol: `PROTOCOL.md` in the Monitor app's tree).
+  Monitor stream (protocol: [`qdmp-protocol.md`](qdmp-protocol.md); the repo's copy, synced from the Monitor tree until Monitor moves to `apps/monitor` in M2).
 
 Settings import already works in-app (Developer › Import); the companion also uses the settings bridge above.
 

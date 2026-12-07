@@ -25,9 +25,11 @@ python3 -m unittest discover -s companion/tests            # the core
 python3 companion/app/tests/test_companion_mock.py          # the dashboard and Team link
 ```
 
-Protocol for the headset video stream: the canonical spec is `PROTOCOL.md`
-in the Monitor app's tree (QDMP). The companion side of it is described in
-[qdisplay_core/README.md](qdisplay_core/README.md#video-sender).
+Protocol for the headset video stream: the canonical spec is
+[`docs/qdmp-protocol.md`](../docs/qdmp-protocol.md) (the repo's copy of QDMP, synced from the
+Monitor tree's `PROTOCOL.md` until Monitor moves to `apps/monitor` in M2; the file lands with
+the Monitor commit, so the link may dangle until this branch is rebased). The companion side
+of it is described in [qdisplay_core/README.md](qdisplay_core/README.md#video-sender).
 
 The rest of this file is the original scope for the full companion.
 

@@ -1598,7 +1598,7 @@ class App:
         return ApkManager(self._runner(), archive_dir=self.home / "apk-archive", log=log)
 
     def _core(self, fn: Callable[[], Any]) -> Any:
-        """Run a core operation; policy refusals become 422, adb failures 502."""
+        """Run a core operation; a bad or unverified request becomes 422, an adb failure 502."""
         try:
             return fn()
         except (ManifestError, AxmlError, SettingsError) as exc:
@@ -1753,12 +1753,12 @@ class App:
                 "steps": [{"title": s.title, "ok": s.ok, "detail": s.detail} for s in report.steps]}
 
     def get_stream(self, q: dict[str, str]) -> dict[str, Any]:
-        """Video-sender status (stub for now). The canonical spec is PROTOCOL.md in the Monitor tree."""
+        """Video-sender status (stub for now). The canonical spec is docs/qdmp-protocol.md."""
         from qdisplay_core.video import protocol as qdmp
 
         return {"ok": True, "sender": "stub (the GStreamer VideoSender is not built yet)",
                 "tcp_port": qdmp.TCP_PORT, "discovery_udp_port": qdmp.DISCOVERY_UDP_PORT, "mdns": qdmp.MDNS_TYPE,
-                "spec": "PROTOCOL.md (Monitor)", "reverse": f"tcp:{qdmp.TCP_PORT}"}
+                "spec": "docs/qdmp-protocol.md", "reverse": f"tcp:{qdmp.TCP_PORT}"}
 
     def post_stream_reverse(self, body: dict[str, Any]) -> dict[str, Any]:
         """`adb reverse tcp:PORT tcp:PORT` for the USB path; safe to repeat (checks `reverse --list` first)."""

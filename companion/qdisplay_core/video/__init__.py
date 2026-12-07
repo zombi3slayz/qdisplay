@@ -7,8 +7,9 @@ wire format already used by the Monitor app and ships a stub plus framing
 helpers so a later implementation (or the reference tool
 ``quest-monitor/tools/qdmp_sender.py``) can plug in cleanly.
 
-The canonical spec is ``PROTOCOL.md`` in the Monitor app's tree; see also
-the "Video sender" section of ``companion/qdisplay_core/README.md``.
+The canonical spec is ``docs/qdmp-protocol.md`` (the repo's copy of QDMP,
+synced from the Monitor tree until Monitor moves to ``apps/monitor`` in M2);
+see also the "Video sender" section of ``companion/qdisplay_core/README.md``.
 """
 
 from qdisplay_core.video.protocol import (
