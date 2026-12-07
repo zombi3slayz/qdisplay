@@ -25,7 +25,6 @@ from qdisplay_core.constants import (  # noqa: E402
 from qdisplay_core.fake import FakeAdbRunner, FakeDevice, FakePackage  # noqa: E402
 
 FIXTURES = HERE / "fixtures"
-SAMPLE_APK = FIXTURES / "sample-home.apk"
 
 
 def _pool(strings: list[str]) -> bytes:
@@ -68,6 +67,17 @@ def build_apk(path: Path, package: str = HOME_PACKAGE, version_code: int = 3,
         zf.writestr("AndroidManifest.xml", build_manifest(package, version_code, version_name))
         zf.writestr("classes.dex", b"dex\n" + extra)
     return path
+
+
+def sample_apk() -> Path:
+    """A tiny home APK (package + versionCode 3). Built on demand: ``*.apk`` is gitignored."""
+    fixture = FIXTURES / "sample-home.apk"
+    if fixture.is_file():
+        return fixture
+    return build_apk(Path(tempfile.gettempdir()) / "qdisplay-tests-sample-home.apk", HOME_PACKAGE, 3, "0.3.0")
+
+
+SAMPLE_APK = sample_apk()
 
 
 def write_manifest(path: Path, entries: list[tuple[str, str, Path, int, str]]) -> Path:
