@@ -47,3 +47,11 @@ separate APK that handles the same action).
 ```bash
 adb uninstall io.github.zombi3slayz.qdisplay
 ```
+
+## Developer options
+
+The everyday Settings list does not include developer tools. Open
+Settings › **Device details** and select **Build number** seven times
+quickly (pinch, trigger, gamepad A, or Enter), or press and hold that row
+for about three seconds. That reveals **Developer options**, including
+Team link. See [../../docs/DEVELOPER_OPTIONS.md](../../docs/DEVELOPER_OPTIONS.md).

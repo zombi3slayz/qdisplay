@@ -39,6 +39,13 @@ It runs on top of Horizon OS as a normal app you open from Library → Unknown S
 | PC companion | Planning stub. Windows and Linux are in scope from the start. |
 | Custom firmware / independent OS | **Not in this repo.** Research only, and not recommended on a headset you care about. |
 
+## Developer options
+
+Team link, logs, and other developer tools are hidden from the everyday
+Settings list. To show them, open Settings › **Device details** and select
+**Build number** seven times quickly (or press and hold it for about three
+seconds). Full details are in [docs/DEVELOPER_OPTIONS.md](docs/DEVELOPER_OPTIONS.md).
+
 ## Safety notes
 
 **This project does not flash firmware.** Sideloading QDisplay adds an ordinary app. It does not change the bootloader, system partitions, or Meta Home. It should not be able to brick a headset.

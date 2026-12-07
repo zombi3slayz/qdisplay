@@ -113,14 +113,14 @@ final class Prefs {
         JSONObject o = new JSONObject();
         o.put("_format", "qdisplay-settings");
         o.put("_appVersion", BuildInfo.VERSION);
-        for (Map.Entry<String, ?> e : sp(c).getAll().entrySet()) if (!e.getKey().equals("rev")) o.put(e.getKey(), e.getValue());
+        for (Map.Entry<String, ?> e : sp(c).getAll().entrySet()) if (!e.getKey().equals("rev") && !e.getKey().equals(DevOptions.KEY)) o.put(e.getKey(), e.getValue());
         return o;
     }
     static int importJson(Context c, JSONObject o) {
         if (!"qdisplay-settings".equals(o.optString("_format"))) throw new IllegalArgumentException("Not a QDisplay settings file");
         SharedPreferences.Editor ed = sp(c).edit(); int n = 0;
         for (Iterator<String> it = o.keys(); it.hasNext(); ) {
-            String k = it.next(); if (k.startsWith("_") || k.equals("rev")) continue;
+            String k = it.next(); if (k.startsWith("_") || k.equals("rev") || k.equals(DevOptions.KEY)) continue;
             Object v = o.opt(k);
             if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
             else if (v instanceof Integer) ed.putInt(k, (Integer) v);

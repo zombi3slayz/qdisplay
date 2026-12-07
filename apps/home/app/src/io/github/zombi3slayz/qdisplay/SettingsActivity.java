@@ -8,11 +8,15 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -29,16 +33,37 @@ import org.json.JSONObject;
 
 /** In-depth settings. Left: sections. Right: rows. ←/→ change values, Enter = next value, Back = sections. */
 public class SettingsActivity extends BaseActivity {
-    static final String[] SECTIONS = {"Display", "Monitor", "Input", "Controllers", "Home layout", "Startup", "Connections", "Help", "Developer", "About & Recovery"};
+    static final String DEV = "Developer options";
+    static final String DETAILS = "Device details";
+    private String[] sections = new String[0];
     private LinearLayout nav, content;
     private ScrollView contentScroll;
     private final List<TextView> navBtns = new ArrayList<>();
     private int current = 0;
     private View navScrollView;
+    private TextView doneBtn;
+    private int buildTaps = 0;
+    private long lastBuildTap = 0;
+    private boolean holdFired = false;
+    private final Handler holdHandler = new Handler(Looper.getMainLooper());
+    private final Runnable holdUnlock = () -> { holdFired = true; unlockDeveloper(); };
 
-    @Override protected String screenName() { return "Settings/" + SECTIONS[Math.max(0, Math.min(current, SECTIONS.length - 1))]; }
+    @Override protected String screenName() { return "Settings/" + ((current >= 0 && current < sections.length) ? sections[current] : DETAILS); }
     @Override protected String tutorialScreen() { return Tutorial.SETTINGS; }
-    private int sectionIndex(String n) { for (int i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].equals(n)) return i; return 0; }
+    private String[] visibleSections() {
+        List<String> l = new ArrayList<>(java.util.Arrays.asList(
+                "Display", "Monitor", "Input", "Controllers", "Home layout", "Startup", "Connections", "Help"));
+        if (DevOptions.unlocked(this)) l.add(DEV);
+        l.add(DETAILS);
+        return l.toArray(new String[0]);
+    }
+    private int sectionIndex(String n) { for (int i = 0; i < sections.length; i++) if (sections[i].equals(n)) return i; return -1; }
+    private String resolveSection(String want) {
+        if (want == null || want.isEmpty()) return sections.length == 0 ? DETAILS : sections[0];
+        if (want.equals("Developer") || want.equals(DEV)) return DevOptions.unlocked(this) ? DEV : DETAILS;
+        if (want.equals("About & Recovery") || want.equals("About")) return DETAILS;
+        return sectionIndex(want) >= 0 ? want : DETAILS;
+    }
     @Override protected void tutorialPrepare(String id) {
         switch (id) {
             case "settings_nav": case "theme": if (current != sectionIndex("Display")) show(sectionIndex("Display"), false); break;
@@ -59,29 +84,17 @@ public class SettingsActivity extends BaseActivity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        String want = getIntent().getStringExtra("section");
-        for (int i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].equals(want)) current = i;
-        if (b != null) current = b.getInt("section", current);
+        if (b != null && b.getString("section") != null) getIntent().putExtra("section", b.getString("section"));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
         int p = Ui.dp(this, 20); root.setPadding(p, p, p, p);
         nav = new LinearLayout(this); nav.setOrientation(LinearLayout.VERTICAL);
         nav.addView(Ui.bold(Ui.text(this, "Settings", Ui.type(this, "titleSp", 26), pal.text)));
-        for (int i = 0; i < SECTIONS.length; i++) {
-            final int idx = i;
-            TextView t = Ui.target(this, pal, Ui.text(this, SECTIONS[i], 17, pal.text));
-            t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-            t.setOnClickListener(v -> show(idx, true));
-            t.setOnFocusChangeListener(chain(t, (v, has) -> { }));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = Ui.dp(this, 6);
-            nav.addView(t, lp); navBtns.add(t);
-        }
-        TextView done = Ui.target(this, pal, Ui.text(this, "⌂  Back to Home", 17, pal.text));
-        done.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
-        done.setOnClickListener(v -> finish());
+        doneBtn = Ui.target(this, pal, Ui.text(this, "⌂  Back to Home", 17, pal.text));
+        doneBtn.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        doneBtn.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2); dl.topMargin = Ui.dp(this, 18);
-        nav.addView(done, dl);
+        nav.addView(doneBtn, dl);
         ScrollView navScroll = new ScrollView(this); navScroll.addView(nav); navScrollView = navScroll;
         root.addView(navScroll, new LinearLayout.LayoutParams(Ui.dp(this, 230), -1));
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
@@ -89,10 +102,11 @@ public class SettingsActivity extends BaseActivity {
         contentScroll = new ScrollView(this); contentScroll.addView(content);
         root.addView(contentScroll, new LinearLayout.LayoutParams(0, -1, 1));
         setContentView(root);
-        show(current, false);
+        fillNav(getIntent().getStringExtra("section"));
         String fk = getIntent().getStringExtra("focus");
         View f = fk == null ? null : content.findViewWithTag(fk);
-        if (f != null) f.requestFocus(); else navBtns.get(current).requestFocus();
+        if (f != null) f.requestFocus();
+        else if (!navBtns.isEmpty()) navBtns.get(current).requestFocus();
     }
 
     private View.OnFocusChangeListener chain(View v, View.OnFocusChangeListener extra) {
@@ -100,11 +114,11 @@ public class SettingsActivity extends BaseActivity {
         return (x, has) -> { if (base != null) base.onFocusChange(x, has); extra.onFocusChange(x, has); };
     }
 
-    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); o.putInt("section", current); }
+    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); if (current >= 0 && current < sections.length) o.putString("section", sections[current]); }
 
     @Override protected void onSettingsChanged() {
         View f = getCurrentFocus();
-        getIntent().putExtra("section", SECTIONS[current]);
+        if (current >= 0 && current < sections.length) getIntent().putExtra("section", sections[current]);
         if (f != null && f.getTag() instanceof String) getIntent().putExtra("focus", (String) f.getTag());
         recreate();
     }
@@ -117,17 +131,40 @@ public class SettingsActivity extends BaseActivity {
     }
     private boolean isInside(View v, View parent) { for (Object p = v.getParent(); p instanceof View; p = ((View) p).getParent()) if (p == parent) return true; return false; }
 
-    @Override protected void onTab(int d) { show((current + d + SECTIONS.length) % SECTIONS.length, false); navBtns.get(current).requestFocus(); }
+    @Override protected void onTab(int d) { if (sections.length == 0) return; show((current + d + sections.length) % sections.length, false); navBtns.get(current).requestFocus(); }
 
     // ---------- section rendering ----------
+    private void fillNav(String want) {
+        for (TextView t : navBtns) nav.removeView(t);
+        navBtns.clear();
+        sections = visibleSections();
+        int insertAt = nav.indexOfChild(doneBtn);
+        for (int i = 0; i < sections.length; i++) {
+            final int idx = i;
+            TextView t = Ui.target(this, pal, Ui.text(this, sections[i], 17, pal.text));
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setContentDescription(sections[i]);
+            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+            t.setOnClickListener(v -> show(idx, true));
+            t.setOnFocusChangeListener(chain(t, (v, has) -> { }));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = Ui.dp(this, 6);
+            nav.addView(t, insertAt + i, lp); navBtns.add(t);
+        }
+        int idx = sectionIndex(resolveSection(want));
+        if (idx < 0) idx = 0;
+        show(idx, false);
+    }
+
     private void show(int idx, boolean focusContent) {
+        if (idx < 0 || idx >= sections.length) return;
         current = idx;
-        for (int i = 0; i < navBtns.size(); i++) navBtns.get(i).setText((i == idx ? "▸ " : "   ") + SECTIONS[i]);
+        for (int i = 0; i < navBtns.size(); i++) navBtns.get(i).setText((i == idx ? "▸ " : "   ") + sections[i]);
         content.removeAllViews();
-        String s = SECTIONS[idx];
+        String s = sections[idx];
         content.addView(Ui.bold(Ui.text(this, s, Ui.type(this, "titleSp", 26), pal.text)));
         content.addView(Ui.text(this, "←/→ or stick: change value • Enter / A / click: next value • Back / B: section list", 14, pal.sub));
-        for (Prefs.Def d : Prefs.DEFS) if (d.section.equals(s)) defRow(d);
+        String prefSection = s.equals(DEV) ? "Developer" : s;
+        for (Prefs.Def d : Prefs.DEFS) if (d.section.equals(prefSection) || d.section.equals(s)) defRow(d);
         switch (s) {
             case "Display": displayExtras(); break;
             case "Monitor": monitorExtras(); break;
@@ -137,8 +174,8 @@ public class SettingsActivity extends BaseActivity {
             case "Startup": startupExtras(); break;
             case "Connections": connectionsExtras(); break;
             case "Help": helpExtras(); break;
-            case "Developer": developerExtras(); break;
-            case "About & Recovery": aboutExtras(); break;
+            case "Developer options": developerExtras(); break;
+            case "Device details": aboutExtras(); break;
         }
         contentScroll.scrollTo(0, 0);
         if (focusContent && content.getChildCount() > 2) { View first = firstFocusable(content); if (first != null) first.requestFocus(); }
@@ -376,11 +413,22 @@ public class SettingsActivity extends BaseActivity {
                 .setNeutralButton("Clear", (d, w) -> L.clear()).show());
         action("Export settings to JSON", "Writes " + extFile("qdisplay-settings.json"), this::exportSettings);
         action("Import settings from JSON", "Reads the same file (adb push it there first).", this::importSettings);
-        action("Reset all settings to defaults", "Also clears favorites, hidden apps and key map.", () -> confirm("Reset everything to defaults?", () -> { Prefs.reset(this); TeamLink.setEnabled(this, false, "reset"); onSettingsChanged(); }));
+        action("Reset all settings to defaults", "Also clears favorites, hidden apps and key map, hides this section, and turns Team link off.", () -> confirm("Reset everything to defaults?", () -> { Prefs.reset(this); TeamLink.setEnabled(this, false, "reset"); DevOptions.setUnlocked(this, false); onSettingsChanged(); }));
+        action(getString(R.string.dev_hide), getString(R.string.dev_hide_help), () -> {
+            DevOptions.setUnlocked(this, false);
+            Toast.makeText(this, R.string.dev_hidden, Toast.LENGTH_SHORT).show();
+            fillNav(DETAILS);
+            if (!navBtns.isEmpty()) navBtns.get(current).requestFocus();
+        });
     }
 
     private void aboutExtras() {
-        info("App", "QDisplay " + BuildInfo.VERSION);
+        info("App", "QDisplay");
+        info("Version", BuildInfo.VERSION);
+        addBuildNumberRow();
+        info("Device model", Build.MODEL);
+        info("System build", Build.DISPLAY);
+        info("Android", Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
         info("Build variant", HomeActivity.isLauncherVariant(this) ? "Launcher candidate (has HOME filter)" : "Standard app (no HOME filter)");
         info("Package", getPackageName());
         header("Recovery");
@@ -392,6 +440,57 @@ public class SettingsActivity extends BaseActivity {
             try { startActivity(new Intent(Intent.ACTION_DELETE, android.net.Uri.parse("package:" + getPackageName()))); }
             catch (Exception e) { Toast.makeText(this, "Use: adb uninstall " + getPackageName(), Toast.LENGTH_LONG).show(); }
         });
+    }
+
+    // ---------- developer-options unlock ----------
+    private void addBuildNumberRow() {
+        String value = BuildInfo.VERSION + " (" + BuildInfo.VERSION_CODE + ")";
+        row("device.build_number", getString(R.string.dev_build_number), null, Prefs.LIVE, value, this::onBuildNumberSelect, null);
+        View r = content.findViewWithTag("device.build_number");
+        if (r == null) return;
+        r.setContentDescription(getString(R.string.dev_build_number));
+        r.setOnTouchListener((v, ev) -> {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) {
+                holdFired = false;
+                holdHandler.removeCallbacks(holdUnlock);
+                holdHandler.postDelayed(holdUnlock, DevOptions.HOLD_MS);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_UP) {
+                holdHandler.removeCallbacks(holdUnlock);
+                if (holdFired) { holdFired = false; return true; } // consume so a click is not also counted
+            }
+            return false;
+        });
+    }
+
+    private void onBuildNumberSelect() {
+        if (DevOptions.unlocked(this)) {
+            Toast.makeText(this, R.string.dev_already_unlocked, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (now - lastBuildTap > DevOptions.TAP_WINDOW_MS) buildTaps = 0;
+        lastBuildTap = now;
+        buildTaps++;
+        int left = DevOptions.TAPS - buildTaps;
+        if (left > 0) {
+            Toast.makeText(this, getString(R.string.dev_more, left), Toast.LENGTH_SHORT).show();
+        } else {
+            unlockDeveloper();
+        }
+    }
+
+    private void unlockDeveloper() {
+        holdHandler.removeCallbacks(holdUnlock);
+        if (DevOptions.unlocked(this)) {
+            Toast.makeText(this, R.string.dev_already_unlocked, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        buildTaps = 0;
+        DevOptions.setUnlocked(this, true);
+        Toast.makeText(this, R.string.dev_unlocked, Toast.LENGTH_SHORT).show();
+        fillNav(DEV);
+        if (!navBtns.isEmpty()) navBtns.get(current).requestFocus();
     }
 
     // ---------- helpers ----------

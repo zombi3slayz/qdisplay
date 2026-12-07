@@ -51,7 +51,7 @@
     <string name="tut_settings_btn_title">Settings button</string>
     <string name="tut_settings_btn_body">Everything is configurable. Press Next and we will open Settings.</string>
     <string name="tut_settings_nav_title">Settings sections</string>
-    <string name="tut_settings_nav_body">Display, Monitor, Input, Controllers, Home layout, Startup, Connections, Help, Developer and About. Pick a section on the left. Change a value with Left / Right or by selecting it.</string>
+    <string name="tut_settings_nav_body">Display, Monitor, Input, Controllers, Home layout, Startup, Connections, Help and Device details. Pick a section on the left. Change a value with Left / Right or by selecting it.</string>
     <string name="tut_theme_title">Themes</string>
     <string name="tut_theme_body">Choose Dark, Light, Midnight, High contrast or Follow system. Accent color and text size are right below it.</string>
     <string name="tut_controllers_title">Controllers</string>
@@ -68,7 +68,7 @@
     <!-- Settings > Help -->
     <string name="help_replay">Replay the tutorial</string>
     <string name="help_replay_sub">Walks through Home, Settings, the input test and Monitor mode.</string>
-    <string name="help_tips">Tips\n• Lost? Press B / Esc / the Back button to go up one level.\n• Press and hold an app for options.\n• Y / F1 opens QDisplay settings; View or F2 opens Monitor mode.\n• To remove QDisplay: Settings › About &amp; Recovery.</string>
+    <string name="help_tips">Tips\n• Lost? Press B / Esc / the Back button to go up one level.\n• Press and hold an app for options.\n• Y / F1 opens QDisplay settings; View or F2 opens Monitor mode.\n• To remove QDisplay: Settings › Device details.</string>
 
     <!-- Team link -->
     <string name="team_toggle_label">Share session with team (Team link)</string>
@@ -77,4 +77,16 @@
     <string name="team_confirm_body">While this is on, QDisplay writes a small status file about every 2 seconds (and a rolling event log) to:\n%1$s\n\nIt contains: app version, headset model and software build, battery, Wi-Fi state, which QDisplay screen and button is selected, your theme and QDisplay settings, which kind of input you are using (hand, controller, gamepad or keyboard) and the last 50 button presses, and recent app errors.\n\nIt does NOT contain: camera or passthrough images, account or login details, serial numbers, the names or content of your other apps, or anything you type (letters and digits are hidden). Nothing leaves the headset on its own: a PC with a USB cable (or ADB over Wi-Fi) has to read the files. A badge shows in the home bar while it is on. You can turn it off here at any time.</string>
     <string name="team_confirm_on">Turn on</string>
     <string name="team_badge">● Team link</string>
+
+    <!-- Device details / developer-options unlock (toasts only; the Build number row itself has no hint) -->
+    <string name="dev_section">Developer options</string>
+    <string name="dev_device_details">Device details</string>
+    <string name="dev_build_number">Build number</string>
+    <string name="dev_more">%d more to unlock developer options</string>
+    <string name="dev_unlocked">Developer options unlocked</string>
+    <string name="dev_already_unlocked">Developer options already unlocked</string>
+    <string name="dev_hidden">Developer options hidden</string>
+    <string name="dev_hide">Hide developer options</string>
+    <string name="dev_hide_help">Removes this section from Settings. Team link, if it is on, stays on.</string>
 </resources>
+
