@@ -96,7 +96,11 @@ public class InputTestActivity extends BaseActivity {
         pad.setText(sb.toString());
     }
 
+    @Override protected String tutorialScreen() { return Tutorial.INPUT; }
+    @Override protected android.view.View tutorialTarget(String id) { return id.equals("input.log") ? log : null; }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (tutorialShowing()) return super.dispatchKeyEvent(e);
         int code = e.getKeyCode();
         String n = KeyMap.name(code);
         String shortName = n.replace("BUTTON_", "");
@@ -116,6 +120,7 @@ public class InputTestActivity extends BaseActivity {
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (tutorialShowing()) return super.dispatchGenericMotionEvent(ev);
         int s = ev.getSource();
         if ((s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
             axes.setText(String.format("Axes  LX %+.2f  LY %+.2f  RX %+.2f  RY %+.2f\n      L2 %.2f  R2 %.2f  HAT X %+.0f  HAT Y %+.0f",

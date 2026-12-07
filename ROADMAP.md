@@ -43,5 +43,19 @@ These are being built and tested now:
 
 ## How to help
 
-Want to lend a hand? See [CONTRIBUTING.md](CONTRIBUTING.md) for how to
-report issues, test builds, and open pull requests.
+| Version | Focus |
+|---|---|
+| 0.1.0 | First on-headset test APK |
+| 0.2.0 | Home, input, themes, settings |
+| 0.3.0 | First-run tutorial, Team link hooks (current source) |
+| 0.3.x | Wireless monitor mode |
+| 0.4.x | Companion v1 (install / logs / backup) |
+| 0.5.x | Store + catalog filters; default-app set |
+| 0.6.x | Wired capture path, as far as the OS allows |
+| 0.7.x | Xbox / gamepad display polish |
+| 0.9.x | Release candidate, recovery drills |
+| 1.0.0 | Stable sideloaded environment on stock Horizon OS |
+
+Numbers may shift as modules land. Hardware inventory, ADB access, and
+a documented uninstall path stay ahead of every feature that could
+change how the headset starts.

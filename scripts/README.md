@@ -53,7 +53,7 @@ The script will create a standard Android debug keystore if one is missing. That
 Developer Mode must already be on. Then, with the device connected:
 
 ```bash
-adb install -r artifacts/qdisplay-0.2.0-debug.apk
+adb install -r artifacts/qdisplay-0.3.0-debug.apk
 adb uninstall io.github.zombi3slayz.qdisplay    # full removal at any time
 ```
 

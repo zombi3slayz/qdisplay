@@ -40,7 +40,7 @@ final class Ui {
             tokens = new JSONObject(bos.toString("UTF-8"));
             if (override != null && override.isFile()) L.i("theme tokens loaded from override " + override);
         } catch (Exception e) {
-            L.i("theme tokens failed, using built-in: " + e);
+            L.w("theme tokens failed, using built-in: " + e);
             tokens = new JSONObject();
         }
         return tokens;

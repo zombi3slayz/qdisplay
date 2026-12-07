@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  QDisplay user-facing text for the tutorial and Team link. Edit freely.
+  Tutorial steps are named tut_<id>_title / tut_<id>_body; the order of steps is in Tutorial.java (STEPS).
+  Apostrophes must be escaped (\').
+-->
+<resources>
+    <!-- Tutorial chrome -->
+    <string name="tut_step_of">Step %1$d of %2$d</string>
+    <string name="tut_next">Next ›</string>
+    <string name="tut_back">‹ Back</string>
+    <string name="tut_skip">Skip tutorial</string>
+    <string name="tut_done">Finish</string>
+    <string name="tut_coming_soon">COMING SOON</string>
+    <string name="tut_detected">Input detected: %1$s</string>
+
+    <!-- Input names + hints (shown according to the input you are using) -->
+    <string name="src_hand">Hand tracking</string>
+    <string name="src_controller">Meta Touch controller</string>
+    <string name="src_gamepad">Gamepad (Xbox / PS5)</string>
+    <string name="src_keyboard">Keyboard</string>
+    <string name="src_mouse">Mouse</string>
+    <string name="src_pointer">Hand or controller pointer</string>
+    <string name="src_unknown">not detected yet</string>
+    <string name="hint_hand">Hands: point at a button and pinch (thumb + index finger) to press it.</string>
+    <string name="hint_controller">Controllers: aim the ray at a button and pull the trigger.</string>
+    <string name="hint_gamepad">Gamepad: A = Next, B = Back, D-pad or left stick moves the highlight.</string>
+    <string name="hint_keyboard">Keyboard: Enter = Next, Esc = Back, arrow keys or Tab move the highlight.</string>
+    <string name="hint_mouse">Mouse: click a button. The scroll wheel scrolls.</string>
+    <string name="hint_pointer">Point at a button and pinch (hands) or pull the trigger (controllers).</string>
+    <string name="hint_unknown">Use any input: pinch with your hands, controller trigger, gamepad A / B, or keyboard Enter / Esc. Try one now and the hint will match it.</string>
+
+    <!-- Steps -->
+    <string name="tut_welcome_title">Welcome to QDisplay</string>
+    <string name="tut_welcome_body">This quick tour shows you around. It takes about two minutes and you can skip it any time. You can replay it later in Settings › Help.</string>
+    <string name="tut_homebar_title">The home bar</string>
+    <string name="tut_homebar_body">The time, battery, Wi-Fi and Bluetooth status are always up here. The Settings button is on the right. A green Team link badge appears here when session sharing is on.</string>
+    <string name="tut_tiles_title">Quick tiles</string>
+    <string name="tut_tiles_body">Shortcuts to the things you use most: Monitor mode, PC streaming (ALVR or Virtual Desktop), HDMI Link, Bluetooth and Wi-Fi settings, and the input test. Scroll sideways for more.</string>
+    <string name="tut_monitor_tile_title">Monitor mode</string>
+    <string name="tut_monitor_tile_body">The main goal of QDisplay: a virtual monitor for your PC. Today it opens a preview screen and your streaming apps. The full monitor is coming soon.</string>
+    <string name="tut_filters_title">Filter and sort your apps</string>
+    <string name="tut_filters_body">Show all apps, only VR apps, or only 2D apps. The Sort button cycles through name, recent and most used. With a gamepad, L1 and R1 switch the filter.</string>
+    <string name="tut_favorites_title">Favorites</string>
+    <string name="tut_favorites_body">Press and hold an app (or press Menu, Start or X) to open its options, then choose Add to favorites. Favorites stay in this row at the top.</string>
+    <string name="tut_grid_title">Your apps</string>
+    <string name="tut_grid_body">Every installed VR and 2D app is here. Select one to open it. Press and hold for options like favorite, hide and uninstall.</string>
+    <string name="tut_practice_title">Quick practice</string>
+    <string name="tut_practice_body">Try your input now: select each of the three squares below. Any input works, so use whichever you like.</string>
+    <string name="tut_practice_done">Nice! That is all there is to it.</string>
+    <string name="tut_settings_btn_title">Settings button</string>
+    <string name="tut_settings_btn_body">Everything is configurable. Press Next and we will open Settings.</string>
+    <string name="tut_settings_nav_title">Settings sections</string>
+    <string name="tut_settings_nav_body">Display, Monitor, Input, Controllers, Home layout, Startup, Connections, Help, Developer and About. Pick a section on the left. Change a value with Left / Right or by selecting it.</string>
+    <string name="tut_theme_title">Themes</string>
+    <string name="tut_theme_body">Choose Dark, Light, Midnight, High contrast or Follow system. Accent color and text size are right below it.</string>
+    <string name="tut_controllers_title">Controllers</string>
+    <string name="tut_controllers_body">See which keyboards and gamepads are connected, remap buttons, and open the controller test. Hand tracking and Touch controllers need no setup.</string>
+    <string name="tut_help_title">Help</string>
+    <string name="tut_help_body">Replay this tour any time from here.</string>
+    <string name="tut_inputtest_title">Input test screen</string>
+    <string name="tut_inputtest_body">Every key, gamepad button and stick movement shows up here. It is the fastest way to check a new device. Press Back (or B) twice to leave it.</string>
+    <string name="tut_monitor_title">Monitor screen</string>
+    <string name="tut_monitor_body">This preview shows where your PC screen will appear, using your size, distance and curvature settings. Streaming and capture inside QDisplay are coming soon.</string>
+    <string name="tut_finish_title">You are all set</string>
+    <string name="tut_finish_body">Enjoy QDisplay. Settings › Help replays this tour.</string>
+
+    <!-- Settings > Help -->
+    <string name="help_replay">Replay the tutorial</string>
+    <string name="help_replay_sub">Walks through Home, Settings, the input test and Monitor mode.</string>
+    <string name="help_tips">Tips\n• Lost? Press B / Esc / the Back button to go up one level.\n• Press and hold an app for options.\n• Y / F1 opens QDisplay settings; View or F2 opens Monitor mode.\n• To remove QDisplay: Settings › About &amp; Recovery.</string>
+
+    <!-- Team link -->
+    <string name="team_toggle_label">Share session with team (Team link)</string>
+    <string name="team_toggle_help">Off by default. Writes a status file a team member can read over USB/ADB.</string>
+    <string name="team_confirm_title">Turn on Team link?</string>
+    <string name="team_confirm_body">While this is on, QDisplay writes a small status file about every 2 seconds (and a rolling event log) to:\n%1$s\n\nIt contains: app version, headset model and software build, battery, Wi-Fi state, which QDisplay screen and button is selected, your theme and QDisplay settings, which kind of input you are using (hand, controller, gamepad or keyboard) and the last 50 button presses, and recent app errors.\n\nIt does NOT contain: camera or passthrough images, account or login details, serial numbers, the names or content of your other apps, or anything you type (letters and digits are hidden). Nothing leaves the headset on its own: a PC with a USB cable (or ADB over Wi-Fi) has to read the files. A badge shows in the home bar while it is on. You can turn it off here at any time.</string>
+    <string name="team_confirm_on">Turn on</string>
+    <string name="team_badge">● Team link</string>
+</resources>

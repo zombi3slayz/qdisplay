@@ -15,6 +15,10 @@ import android.widget.TextView;
 public class MonitorActivity extends BaseActivity {
     static final String ACTION = "io.github.zombi3slayz.qdisplay.MONITOR";
 
+    private android.view.View screenView;
+    @Override protected String tutorialScreen() { return Tutorial.MONITOR; }
+    @Override protected android.view.View tutorialTarget(String id) { return id.equals("monitor.screen") ? screenView : null; }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Prefs.putQuiet(this, "last_mode", "monitor");
@@ -36,7 +40,7 @@ public class MonitorActivity extends BaseActivity {
         screen.setBackground(Ui.rect(this, 0xFF000000, pal.accent, 2));
         int w = (int) (getResources().getDisplayMetrics().widthPixels * frac);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, w * 9 / 16, Gravity.CENTER_HORIZONTAL);
-        screenWrap.addView(screen, lp);
+        screenWrap.addView(screen, lp); screenView = screen;
         LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2); wl.topMargin = Ui.dp(this, 16);
         root.addView(screenWrap, wl);
 

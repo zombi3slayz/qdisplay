@@ -26,7 +26,7 @@ These are not optional:
 
 | Area | Path | Status |
 |---|---|---|
-| Home / launcher app | `apps/home` | Implemented (v0.2.0), needs on-device testing |
+| Home / launcher app | `apps/home` | Implemented (v0.3.0), needs on-device testing |
 | Monitor mode | `apps/monitor` | Stub — see that README and `docs/architecture.md` |
 | App / game store | `apps/store` + `catalog/` | Stub client; schema + example catalog entry are here |
 | PC companion | `companion/` | Stub — Windows and Linux from the start |
@@ -52,7 +52,7 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 APKs land in `artifacts/` (gitignored). Install the **standard** APK first:
 
 ```bash
-adb install -r artifacts/qdisplay-0.2.0-debug.apk
+adb install -r artifacts/qdisplay-0.3.0-debug.apk
 ```
 
 The application id is `io.github.zombi3slayz.qdisplay`. Changing it is a breaking change

@@ -1,11 +1,11 @@
 # Home app (`io.github.zombi3slayz.qdisplay`)
 
 This is the QDisplay launcher: the home screen, settings, input test, and
-the entry hook for Monitor mode. Version **0.2.0**.
+the entry hook for Monitor mode. Version **0.3.0**.
 
 Build it from the repository root with `./scripts/build.sh`. Details are in
 [../../scripts/README.md](../../scripts/README.md) and
-[../../docs/home-app-v0.2.md](../../docs/home-app-v0.2.md).
+[../../docs/home-app-v0.3.md](../../docs/home-app-v0.3.md) (and v0.2).
 
 ## Layout
 
@@ -13,12 +13,15 @@ Build it from the repository root with `./scripts/build.sh`. Details are in
 app/AndroidManifest.xml
 app/assets/theme_tokens.json   # dark / light / midnight / contrast + accents
 app/res/drawable/              # launcher icon
+app/res/values/strings.xml     # tutorial + Team link text (edit here)
 app/src/io/github/zombi3slayz/qdisplay/
   HomeActivity.java            # home screen
   SettingsActivity.java        # settings
   InputTestActivity.java       # raw input / controller test
   MonitorActivity.java         # monitor-mode hook (preview only)
   BaseActivity.java            # theme, remapping, gamepad focus
+  Tutorial.java, CoachOverlay.java   # first-run walkthrough (steps + overlay)
+  TeamLink.java, TeamLinkReceiver.java, QApp.java, InputInfo.java   # Team link hooks
   Prefs.java, KeyMap.java, AppRepo.java, Shortcuts.java, Ui.java, L.java
 ```
 

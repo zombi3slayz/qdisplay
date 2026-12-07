@@ -96,10 +96,11 @@ final class AppRepo {
             int n = a == null ? 0 : a.optInt(0);
             u.put(pkg, new JSONArray().put(n + 1).put(System.currentTimeMillis()));
             Prefs.putQuiet(c, "usage", u.toString());
-            L.i("launched " + pkg + (cls == null ? "" : "/" + cls));
+            L.local("launched " + pkg + (cls == null ? "" : "/" + cls));
             return true;
         } catch (Exception e) {
-            L.i("launch failed " + pkg + ": " + e);
+            L.local("launch failed " + pkg + ": " + e);
+            TeamLink.error("app launch failed", e);
             android.widget.Toast.makeText(c, "Couldn't open " + pkg, android.widget.Toast.LENGTH_SHORT).show();
             return false;
         }

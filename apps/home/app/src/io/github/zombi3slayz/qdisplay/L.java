@@ -21,7 +21,15 @@ final class L {
         if (dir != null) file = new File(dir, "qdisplay.log");
     }
 
-    static synchronized void i(String msg) {
+    /** Normal log line: local log + Team link events (when Team link is on). */
+    static void i(String msg) { write(msg, true); }
+    /** Local-only line (may contain package names of other apps; never mirrored to Team link). */
+    static void local(String msg) { write(msg, false); }
+    /** Warning: local log + Team link error list. */
+    static void w(String msg) { write("WARN " + msg, true); TeamLink.error(msg, null); }
+
+    private static synchronized void write(String msg, boolean team) {
+        if (team) TeamLink.event(msg);
         Log.i("QDisplay", msg);
         String line = new SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(new Date()) + "  " + msg;
         BUF.addLast(line);

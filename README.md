@@ -33,7 +33,7 @@ It runs on top of Horizon OS as a normal app you open from Library → Unknown S
 
 | Piece | Status |
 |---|---|
-| Home app v0.2.0 | Source is here and builds. Needs on-device testing. |
+| Home app v0.3.0 | Source is here and builds. Adds a first-run tutorial and opt-in Team link hooks. Needs on-device testing. |
 | Monitor mode | Preview / entry-point only. Settings for size, distance, and curve are saved but not applied yet. |
 | App store and catalog | Planning, JSON Schema, and one example entry. |
 | PC companion | Planning stub. Windows and Linux are in scope from the start. |
@@ -89,8 +89,8 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
 Outputs (gitignored):
 
-- `artifacts/qdisplay-0.2.0-debug.apk` — install this one
-- `artifacts/qdisplay-0.2.0-launcher-debug.apk` — optional HOME-filter variant
+- `artifacts/qdisplay-0.3.0-debug.apk` — install this one
+- `artifacts/qdisplay-0.3.0-launcher-debug.apk` — optional HOME-filter variant
 
 Debug builds are signed with the public Android debug keystore (`~/.android/debug.keystore`). That is not a release key. GitHub Actions runs the same script and uploads the APKs as workflow artifacts.
 
@@ -99,7 +99,7 @@ Debug builds are signed with the public Android debug keystore (`~/.android/debu
 On a headset with Developer Mode (SideQuest or `adb`):
 
 ```bash
-adb install -r artifacts/qdisplay-0.2.0-debug.apk
+adb install -r artifacts/qdisplay-0.3.0-debug.apk
 ```
 
 Open **QDisplay** from Library → Unknown Sources. A test checklist is in [docs/home-app-v0.2.md](docs/home-app-v0.2.md). Please file results with the **Device test report** issue template.

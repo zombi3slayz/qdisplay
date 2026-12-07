@@ -29,11 +29,33 @@ import org.json.JSONObject;
 
 /** In-depth settings. Left: sections. Right: rows. ←/→ change values, Enter = next value, Back = sections. */
 public class SettingsActivity extends BaseActivity {
-    static final String[] SECTIONS = {"Display", "Monitor", "Input", "Controllers", "Home layout", "Startup", "Connections", "Developer", "About & Recovery"};
+    static final String[] SECTIONS = {"Display", "Monitor", "Input", "Controllers", "Home layout", "Startup", "Connections", "Help", "Developer", "About & Recovery"};
     private LinearLayout nav, content;
     private ScrollView contentScroll;
     private final List<TextView> navBtns = new ArrayList<>();
     private int current = 0;
+    private View navScrollView;
+
+    @Override protected String screenName() { return "Settings/" + SECTIONS[Math.max(0, Math.min(current, SECTIONS.length - 1))]; }
+    @Override protected String tutorialScreen() { return Tutorial.SETTINGS; }
+    private int sectionIndex(String n) { for (int i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].equals(n)) return i; return 0; }
+    @Override protected void tutorialPrepare(String id) {
+        switch (id) {
+            case "settings_nav": case "theme": if (current != sectionIndex("Display")) show(sectionIndex("Display"), false); break;
+            case "controllers": if (current != sectionIndex("Controllers")) show(sectionIndex("Controllers"), false); break;
+            case "help": if (current != sectionIndex("Help")) show(sectionIndex("Help"), false); break;
+            default: break;
+        }
+    }
+    @Override protected View tutorialTarget(String id) {
+        switch (id) {
+            case "settings.nav": return navScrollView;
+            case "settings.theme": return content.findViewWithTag("display.theme");
+            case "settings.controllers": return navBtns.get(sectionIndex("Controllers"));
+            case "settings.help": return content.findViewWithTag("action:Replay the tutorial");
+            default: return null;
+        }
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -60,7 +82,7 @@ public class SettingsActivity extends BaseActivity {
         done.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(-1, -2); dl.topMargin = Ui.dp(this, 18);
         nav.addView(done, dl);
-        ScrollView navScroll = new ScrollView(this); navScroll.addView(nav);
+        ScrollView navScroll = new ScrollView(this); navScroll.addView(nav); navScrollView = navScroll;
         root.addView(navScroll, new LinearLayout.LayoutParams(Ui.dp(this, 230), -1));
         content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 8), Ui.dp(this, 24));
@@ -88,6 +110,7 @@ public class SettingsActivity extends BaseActivity {
     }
 
     @Override public void onBackPressed() {
+        if (tutorialBack()) return;
         View f = getCurrentFocus();
         if (f != null && !navBtns.contains(f) && isInside(f, content)) { navBtns.get(current).requestFocus(); return; }
         super.onBackPressed();
@@ -113,6 +136,7 @@ public class SettingsActivity extends BaseActivity {
             case "Home layout": homeExtras(); break;
             case "Startup": startupExtras(); break;
             case "Connections": connectionsExtras(); break;
+            case "Help": helpExtras(); break;
             case "Developer": developerExtras(); break;
             case "About & Recovery": aboutExtras(); break;
         }
@@ -323,14 +347,36 @@ public class SettingsActivity extends BaseActivity {
                 }).show();
     }
 
+    private void helpExtras() {
+        action(Tutorial.text(this, "help_replay"), Tutorial.text(this, "help_replay_sub"), () -> Tutorial.start(this));
+        note(Tutorial.text(this, "help_tips"));
+    }
+
+    private void teamLinkRow() {
+        final TextView[] val = new TextView[1];
+        Runnable toggle = () -> {
+            if (TeamLink.isOn()) { TeamLink.setEnabled(this, false, "in-app"); val[0].setText("Off"); return; }
+            TeamLink.init(this);
+            AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(Tutorial.text(this, "team_confirm_title"))
+                    .setMessage(Tutorial.text(this, "team_confirm_body", TeamLink.dir().getAbsolutePath() + "/"))
+                    .setPositiveButton(Tutorial.text(this, "team_confirm_on"), (x, w) -> { TeamLink.setEnabled(this, true, "in-app"); val[0].setText("On"); })
+                    .setNegativeButton("Cancel", null).create();
+            d.show();
+            d.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+        };
+        val[0] = row("team.toggle", Tutorial.text(this, "team_toggle_label"), Tutorial.text(this, "team_toggle_help"), Prefs.LIVE, TeamLink.isOn() ? "On" : "Off", toggle, d -> toggle.run());
+    }
+
     private void developerExtras() {
+        teamLinkRow();
         action("Device info", null, () -> textDialog("Device info", deviceInfo()));
         action("View log", "Last 400 entries. File: " + L.path(), () -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("QDisplay log").setMessage(L.dump()).setPositiveButton("Close", null)
                 .setNeutralButton("Clear", (d, w) -> L.clear()).show());
         action("Export settings to JSON", "Writes " + extFile("qdisplay-settings.json"), this::exportSettings);
         action("Import settings from JSON", "Reads the same file (adb push it there first).", this::importSettings);
-        action("Reset all settings to defaults", "Also clears favorites, hidden apps and key map.", () -> confirm("Reset everything to defaults?", () -> { Prefs.reset(this); onSettingsChanged(); }));
+        action("Reset all settings to defaults", "Also clears favorites, hidden apps and key map.", () -> confirm("Reset everything to defaults?", () -> { Prefs.reset(this); TeamLink.setEnabled(this, false, "reset"); onSettingsChanged(); }));
     }
 
     private void aboutExtras() {
@@ -357,7 +403,7 @@ public class SettingsActivity extends BaseActivity {
             FileOutputStream o = new FileOutputStream(f); o.write(Prefs.export(this).toString(2).getBytes("UTF-8")); o.close();
             L.i("exported settings to " + f);
             textDialog("Exported", "Saved to\n" + f + "\n\nCopy to PC:\nadb pull " + f);
-        } catch (Exception e) { Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+        } catch (Exception e) { TeamLink.error("settings export failed", e); Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
 
     private void importSettings() {
@@ -370,7 +416,7 @@ public class SettingsActivity extends BaseActivity {
                 L.i("imported " + n + " settings");
                 Toast.makeText(this, "Imported " + n + " settings", Toast.LENGTH_SHORT).show();
                 onSettingsChanged();
-            } catch (Exception e) { textDialog("Import failed", String.valueOf(e.getMessage())); }
+            } catch (Exception e) { TeamLink.error("settings import failed", e); textDialog("Import failed", String.valueOf(e.getMessage())); }
         });
     }
 

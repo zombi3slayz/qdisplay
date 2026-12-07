@@ -40,7 +40,9 @@ public class HomeActivity extends BaseActivity {
     private TextView clock, date, wifiChip, btChip, battChip, sortChip;
     private final List<TextView> filterChips = new ArrayList<>();
     private LinearLayout favRow, grid, favSection;
-    private View monitorTile;
+    private View monitorTile, topBar, tilesScroll, filterBar, settingsBtn;
+    private TextView teamChip;
+    private final TeamLink.Listener teamListener = on -> runOnUiThread(this::updateTeamChip);
     private String filter;
     private List<AppRepo.App> apps = new ArrayList<>();
     private String lastFocusKey;
@@ -60,11 +62,16 @@ public class HomeActivity extends BaseActivity {
         registerReceiver(pkgRx, pf);
         IntentFilter sf = new IntentFilter(Intent.ACTION_BATTERY_CHANGED); sf.addAction(BluetoothAdapter.ACTION_STATE_CHANGED); sf.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION); sf.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
         registerReceiver(statusRx, sf);
+        TeamLink.addListener(teamListener);
         L.i("home created (launchedAsHome=" + launchedAsHome() + ", launcherVariant=" + isLauncherVariant(this) + ")");
-        if (b == null) handleStartup();
+        if (b == null) {
+            if (!Tutorial.isDone(this) && !Tutorial.active && !getIntent().getBooleanExtra("no_tutorial", false)) {
+                Tutorial.active = true; Tutorial.idx = 0; Prefs.putQuiet(this, "tutorial_done", "1"); L.i("first run: starting tutorial");
+            } else if (!Tutorial.active) handleStartup();
+        }
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); try { unregisterReceiver(pkgRx); unregisterReceiver(statusRx); } catch (Exception ignored) { } }
+    @Override protected void onDestroy() { super.onDestroy(); TeamLink.removeListener(teamListener); try { unregisterReceiver(pkgRx); unregisterReceiver(statusRx); } catch (Exception ignored) { } }
     @Override protected void onResume() { super.onResume(); Prefs.putQuiet(this, "last_mode", "home"); h.removeCallbacks(tick); h.post(tick); loadApps(); }
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); if (lastFocusKey != null) Prefs.putQuiet(this, "last_focus", lastFocusKey); }
 
@@ -75,7 +82,25 @@ public class HomeActivity extends BaseActivity {
         return !c.getPackageManager().queryIntentActivities(i, 0).isEmpty();
     }
 
+    @Override protected String tutorialScreen() { return Tutorial.HOME; }
+    @Override protected View tutorialTarget(String id) {
+        switch (id) {
+            case "home.bar": return topBar;
+            case "home.tiles": return tilesScroll;
+            case "home.monitor": return monitorTile != null ? monitorTile : tilesScroll;
+            case "home.filters": return filterBar;
+            case "home.favorites": return favSection != null && favSection.getVisibility() == View.VISIBLE ? favSection : null;
+            case "home.grid": return grid;
+            case "home.settings": return settingsBtn;
+            default: return null;
+        }
+    }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); }
+
+    private void updateTeamChip() { if (teamChip != null) teamChip.setVisibility(TeamLink.isOn() ? View.VISIBLE : View.GONE); }
+
     @Override public void onBackPressed() {
+        if (tutorialBack()) return;
         if (launchedAsHome()) { Toast.makeText(this, "You're on Home", Toast.LENGTH_SHORT).show(); return; }
         super.onBackPressed();
     }
@@ -88,16 +113,20 @@ public class HomeActivity extends BaseActivity {
         root.setPadding(pad, pad, pad, Ui.dp(this, 8));
 
         // Top bar: clock/date | status chips | settings
-        LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout top = new LinearLayout(this); top.setGravity(Gravity.CENTER_VERTICAL); topBar = top;
         LinearLayout cd = new LinearLayout(this); cd.setOrientation(LinearLayout.VERTICAL);
         clock = Ui.bold(Ui.text(this, "", Ui.type(this, "clockSp", 46), pal.text));
         date = Ui.text(this, "", 17, pal.sub);
         cd.addView(clock); cd.addView(date);
         top.addView(cd, new LinearLayout.LayoutParams(0, -2, 1));
+        teamChip = Ui.chip(this, pal, Tutorial.text(this, "team_badge")); teamChip.setTextColor(pal.ok); teamChip.setContentDescription("Team link is on");
+        teamChip.setBackground(Ui.rect(this, pal.surface, pal.ok, 2));
+        { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.leftMargin = Ui.dp(this, 8); top.addView(teamChip, lp); }
+        updateTeamChip();
         wifiChip = Ui.chip(this, pal, "Wi-Fi"); btChip = Ui.chip(this, pal, "Bluetooth"); battChip = Ui.chip(this, pal, "Battery");
         for (TextView t : new TextView[]{wifiChip, btChip, battChip}) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.leftMargin = Ui.dp(this, 8); top.addView(t, lp); }
         TextView settingsBtn = button("⚙  Settings", v -> startActivity(new Intent(this, SettingsActivity.class)));
-        settingsBtn.setContentDescription("QDisplay settings");
+        settingsBtn.setContentDescription("QDisplay settings"); this.settingsBtn = settingsBtn;
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2); sl.leftMargin = Ui.dp(this, 14); top.addView(settingsBtn, sl);
         root.addView(top);
 
@@ -116,6 +145,7 @@ public class HomeActivity extends BaseActivity {
             tile(tiles, "🎮", "Input test", "Keys, gamepads, mouse", false, v -> startActivity(new Intent(this, InputTestActivity.class)));
             HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false); hs.setClipToPadding(false);
             hs.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); hs.addView(tiles);
+            tilesScroll = hs;
             body.addView(hs);
         }
 
@@ -144,7 +174,7 @@ public class HomeActivity extends BaseActivity {
         });
         bar.addView(sortChip);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2); bl.bottomMargin = Ui.dp(this, 8);
-        body.addView(bar, bl);
+        body.addView(bar, bl); filterBar = bar;
 
         grid = new LinearLayout(this); grid.setOrientation(LinearLayout.VERTICAL);
         body.addView(grid);
@@ -344,6 +374,7 @@ public class HomeActivity extends BaseActivity {
 
     // ---------- Status ----------
     private void updateClock() {
+        updateTeamChip();
         boolean h24 = Prefs.on(this, "home.clock_24h"), secs = Prefs.on(this, "home.clock_seconds");
         String f = (h24 ? "HH:mm" : "h:mm") + (secs ? ":ss" : "") + (h24 ? "" : " a");
         Date now = new Date();

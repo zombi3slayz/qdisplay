@@ -97,7 +97,7 @@ sed 's#<!--HOME_FILTER-->#<intent-filter><action android:name="android.intent.ac
 "$BT/aapt2" link -o "$W/base-launcher.apk" -I "$PL" --manifest "$W/Manifest-launcher.xml" -R "$W/res/res.zip" -A "$W/assets" --auto-add-overlay
 
 mapfile -t SRC < <(find "$APP/src" "$W/gen" -name '*.java' | sort)
-javac -Xlint:-options --release 8 -classpath "$PL" -d "$W/classes" "${SRC[@]}"
+javac -encoding UTF-8 -Xlint:-options --release 8 -classpath "$PL" -d "$W/classes" "${SRC[@]}"
 # shellcheck disable=SC2046
 "$BT/d8" --release --lib "$PL" --min-api 29 --output "$W" $(find "$W/classes" -name '*.class')
 
