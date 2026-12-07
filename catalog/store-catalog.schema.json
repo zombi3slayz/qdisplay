@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/qdisplay/store-catalog.schema.json",
+  "title": "QDisplay Store catalog entry (DRAFT v1)",
+  "description": "One JSON file per app at catalog/apps/<id>.json. Facts only (CC0 data). Never contains APK binaries. Input-support levels carry a source and confidence so the store can filter honestly and show 'unknown' instead of guessing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "summary", "categories", "modes", "input", "devices", "license", "pricing", "distribution", "lastVerified"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "id": {
+      "description": "Android package name. Also the file name (catalog/apps/<id>.json). For web-only apps use a reverse-DNS style slug, e.g. web.example.app.",
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$"
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "description": { "type": "string", "maxLength": 4000 },
+    "developer": { "type": "string", "maxLength": 120 },
+    "website": { "type": "string", "format": "uri" },
+    "categories": {
+      "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+      "items": { "enum": ["game", "media", "browser", "streaming-display", "tools", "productivity", "creative", "social", "education", "fitness", "emulation", "launcher", "developer", "other"] }
+    },
+    "tags": { "type": "array", "maxItems": 12, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z0-9-]{2,24}$" } },
+    "modes": {
+      "description": "How the app presents: immersive_vr = full VR activity (com.oculus.intent.category.VR); panel_2d = ordinary Android window in the Quest shell; webxr = runs in a browser; hybrid = ships both.",
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "enum": ["immersive_vr", "panel_2d", "webxr", "hybrid"] }
+    },
+    "input": {
+      "description": "Per-input support. 'required' means the app cannot be used without it. A user with only a gamepad sees an app as playable if at least one input they own is 'supported' or 'required' and every 'required' input is one they own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quest_controllers", "hand_tracking", "bluetooth_gamepad", "keyboard_mouse"],
+      "properties": {
+        "quest_controllers": { "$ref": "#/$defs/inputSupport" },
+        "hand_tracking": { "$ref": "#/$defs/inputSupport" },
+        "bluetooth_gamepad": { "$ref": "#/$defs/inputSupport" },
+        "keyboard_mouse": { "$ref": "#/$defs/inputSupport" },
+        "gamepad_families": {
+          "description": "Only meaningful when bluetooth_gamepad is supported/required.",
+          "type": "array", "uniqueItems": true,
+          "items": { "enum": ["xbox", "playstation", "switch-pro", "generic-hid"] }
+        },
+        "other": { "type": "array", "uniqueItems": true, "items": { "enum": ["voice", "eye-tracking", "hotas", "racing-wheel", "tracked-keyboard", "touch-only-2d"] } }
+      }
+    },
+    "devices": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quest2", "quest3"],
+      "properties": {
+        "quest2": { "$ref": "#/$defs/deviceSupport" },
+        "quest3": { "$ref": "#/$defs/deviceSupport" },
+        "quest3s": { "$ref": "#/$defs/deviceSupport" },
+        "questpro": { "$ref": "#/$defs/deviceSupport" }
+      }
+    },
+    "requiresUserFiles": {
+      "description": "True for emulators/engine ports that need ROMs, game data or accounts the user must supply. The catalog never links to such files.",
+      "type": "boolean", "default": false
+    },
+    "userFilesNote": { "type": "string", "maxLength": 400 },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "redistributable"],
+      "properties": {
+        "type": { "enum": ["open-source", "freeware-redistributable", "proprietary", "unknown"] },
+        "spdx": { "description": "SPDX identifier when type is open-source, e.g. MIT, Apache-2.0, GPL-3.0-only, MPL-2.0.", "type": "string" },
+        "sourceUrl": { "type": "string", "format": "uri" },
+        "redistributable": { "description": "True only when the upstream license/terms clearly allow third parties to install it from a link we provide. It does NOT mean we mirror the APK; see distribution.", "type": "boolean" },
+        "evidence": { "type": "string", "format": "uri" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "open-source" } }, "required": ["type"] }, "then": { "required": ["spdx", "sourceUrl"] } }
+      ]
+    },
+    "pricing": { "enum": ["free", "paid", "freemium", "demo"] },
+    "distribution": {
+      "description": "Where the user can get the app. The store client may only install 'direct_apk' entries, and only when license.redistributable is true. Everything else is a deep link out.",
+      "type": "array", "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["type", "url", "sha256", "signerSha256"],
+            "properties": {
+              "type": { "const": "direct_apk" },
+              "url": { "description": "Upstream release asset URL (HTTPS). We link to the author's release, we do not rehost.", "type": "string", "format": "uri", "pattern": "^https://" },
+              "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "signerSha256": { "description": "SHA-256 of the APK signing certificate. The installer refuses APKs signed by a different key, so a hijacked release cannot silently replace an app.", "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "versionName": { "type": "string" },
+              "versionCode": { "type": "integer", "minimum": 1 },
+              "sizeBytes": { "type": "integer", "minimum": 1 },
+              "sourceRepo": { "type": "string", "format": "uri" }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["type", "url"],
+            "properties": {
+              "type": { "enum": ["meta_store", "sidequest", "itch", "fdroid", "github_release", "website", "webxr"] },
+              "url": { "type": "string", "format": "uri", "pattern": "^https://" },
+              "storeId": { "type": "string" }
+            }
+          }
+        ]
+      }
+    },
+    "manifestFacts": {
+      "description": "Filled by the CI extractor (aapt2/apkanalyzer) from the real APK. Highest-confidence source for hand tracking, supported devices and VR vs 2D. Hand-editing is rejected by CI.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "extractedFrom": { "type": "object", "additionalProperties": false, "properties": { "versionName": { "type": "string" }, "versionCode": { "type": "integer" }, "apkSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "extractedAt": { "type": "string", "format": "date" } }, "required": ["apkSha256", "extractedAt"] },
+        "handTrackingFeature": { "description": "uses-feature oculus.software.handtracking: absent = controllers only; optional = controllers and hands; required = hands only (per Meta developer docs).", "enum": ["absent", "optional", "required"] },
+        "handTrackingPermission": { "type": "boolean" },
+        "handTrackingVersion": { "type": "string" },
+        "supportedDevicesMeta": { "description": "Value of com.oculus.supportedDevices, e.g. quest2|questpro|quest3|quest3s.", "type": "string" },
+        "headTrackingFeature": { "enum": ["absent", "optional", "required"] },
+        "hasVrIntentCategory": { "type": "boolean" },
+        "gamepadFeature": { "type": "boolean" },
+        "permissions": { "type": "array", "items": { "type": "string" } },
+        "minSdk": { "type": "integer" },
+        "targetSdk": { "type": "integer" }
+      }
+    },
+    "status": { "enum": ["active", "stale", "broken-on-latest-os", "removed"], "default": "active" },
+    "lastVerified": { "type": "string", "format": "date" },
+    "addedBy": { "description": "GitHub handle of the first submitter. Optional; no personal data required.", "type": "string" },
+    "notes": { "type": "string", "maxLength": 1000 }
+  },
+  "$defs": {
+    "inputSupport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "source", "confidence"],
+      "properties": {
+        "level": { "enum": ["required", "supported", "unsupported", "unknown"] },
+        "source": { "description": "Where the claim comes from, strongest first.", "enum": ["tested", "manifest", "developer", "store-listing", "community", "inferred"] },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "evidence": { "type": "array", "items": { "type": "string", "format": "uri" } },
+        "testedOn": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["device", "osBuild", "date"],
+            "properties": {
+              "device": { "enum": ["quest2", "quest3", "quest3s", "questpro"] },
+              "osBuild": { "type": "string" },
+              "appVersion": { "type": "string" },
+              "date": { "type": "string", "format": "date" },
+              "result": { "enum": ["works", "partial", "fails"] }
+            }
+          }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "source": { "const": "tested" } }, "required": ["source"] }, "then": { "required": ["testedOn"] } },
+        { "if": { "properties": { "level": { "const": "unknown" } }, "required": ["level"] }, "then": { "properties": { "confidence": { "const": "low" } } } }
+      ]
+    },
+    "deviceSupport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level"],
+      "properties": {
+        "level": { "enum": ["optimized", "supported", "limited", "unsupported", "unknown"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "source": { "enum": ["tested", "manifest", "developer", "store-listing", "community", "inferred"] }
+      }
+    }
+  }
+}

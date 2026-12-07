@@ -1,0 +1,19 @@
+{
+  "_comment": "Single source of design tokens for QDisplay. Replace this file (or push an override to /sdcard/Android/data/io.github.zombi3slayz.qdisplay/files/theme_tokens.json) to reskin. Colors are #RRGGBB or #AARRGGBB.",
+  "themes": {
+    "dark":     {"bg": "#10131A", "bg2": "#1A2030", "surface": "#1E2430", "surfaceFocus": "#2C3648", "text": "#F2F5FA", "subtext": "#A8B2C2", "border": "#33405A", "warn": "#FFB74D", "ok": "#7BD88F", "danger": "#FF6B6B"},
+    "light":    {"bg": "#EEF1F6", "bg2": "#DCE3EE", "surface": "#FFFFFF", "surfaceFocus": "#E3ECFA", "text": "#141A24", "subtext": "#4E5A6B", "border": "#C3CCDA", "warn": "#B26A00", "ok": "#1E7B34", "danger": "#C62828"},
+    "midnight": {"bg": "#000000", "bg2": "#0A0F1E", "surface": "#0E1424", "surfaceFocus": "#1B2744", "text": "#E8ECF5", "subtext": "#8C97AD", "border": "#1F2A44", "warn": "#FFB74D", "ok": "#7BD88F", "danger": "#FF6B6B"},
+    "contrast": {"bg": "#000000", "bg2": "#000000", "surface": "#000000", "surfaceFocus": "#202020", "text": "#FFFFFF", "subtext": "#FFFFFF", "border": "#FFFFFF", "warn": "#FFFF00", "ok": "#00FF66", "danger": "#FF4040"}
+  },
+  "accents": {"Blue": "#4C8DFF", "Teal": "#22C3B5", "Green": "#4CC26B", "Orange": "#FF8A3D", "Pink": "#FF5FA2", "Purple": "#9B6BFF", "Yellow": "#F5C518"},
+  "wallpapers": {
+    "Deep blue": ["#0B1D3A", "#123A6B"],
+    "Graphite": ["#1C1F24", "#2E333B"],
+    "Forest": ["#0E2418", "#1F4A30"],
+    "Sunset": ["#3A1C3F", "#B3543A"],
+    "Black": ["#000000", "#000000"]
+  },
+  "shape": {"radiusDp": 16, "focusStrokeDp": 3, "minTargetDp": 72, "spacingDp": 12},
+  "type": {"clockSp": 46, "titleSp": 26, "bodySp": 18, "captionSp": 14}
+}

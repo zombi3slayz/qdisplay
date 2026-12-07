@@ -1,0 +1,17 @@
+QDisplay
+Copyright 2026 QDisplay contributors
+
+Code in this repository is licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root.
+
+Catalog data under catalog/ (schema, examples, and listings) is dedicated
+to the public domain under CC0 1.0 Universal. See catalog/LICENSE.
+
+Meta Quest, Horizon OS, and related marks are trademarks of Meta
+Platforms, Inc. This project is not affiliated with, endorsed by, or
+sponsored by Meta Platforms, Inc.
+
+Xbox is a trademark of Microsoft Corporation. PlayStation is a
+trademark of Sony Interactive Entertainment Inc. SideQuest is a
+trademark of its respective owners. This project is not affiliated
+with those parties.

@@ -1,0 +1,95 @@
+name: Device test report
+description: Report results from testing a QDisplay build on a headset
+title: "[Test] "
+labels: ["device-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template after installing a QDisplay APK. **Do not include serial numbers, Meta account names, IP addresses, or other personal device identifiers.** Firmware version and model are enough.
+  - type: input
+    id: apk
+    attributes:
+      label: APK / version tested
+      placeholder: "qdisplay-0.2.0-debug.apk (standard) or launcher variant"
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Headset
+      options:
+        - Meta Quest 2
+        - Meta Quest 3
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Software version and build
+      description: Settings → About. Version and build only — no serial, no account.
+    validations:
+      required: true
+  - type: dropdown
+    id: variant
+    attributes:
+      label: Which APK
+      options:
+        - Standard (no HOME filter) — recommended first test
+        - Launcher variant (HOME filter)
+        - Both, standard first
+    validations:
+      required: true
+  - type: checkboxes
+    id: inputs
+    attributes:
+      label: Inputs you tried
+      options:
+        - Hand tracking
+        - Touch / Meta controllers
+        - Bluetooth keyboard
+        - Bluetooth mouse
+        - Xbox controller
+        - PS5 / DualSense controller
+        - Headset volume buttons
+  - type: checkboxes
+    id: results
+    attributes:
+      label: Checks (tick what passed)
+      options:
+        - App installed and opened from Library → Unknown Sources
+        - Clock, battery, Wi-Fi / Bluetooth status look correct
+        - App grid shows 2D and VR apps with the right badge
+        - Launching a 2D app works
+        - Launching a VR app works
+        - Favorites, hide / unhide, and app options work
+        - Theme (dark / light and others) and settings persist after relaunch
+        - Focus highlight is visible for every input you tried
+        - Controller / input test shows buttons, sticks, and volume keys
+        - Monitor mode tile opens the preview screen
+        - PC streaming / HDMI Link tiles behave as expected (or show a clear message)
+        - Settings export works
+        - Uninstall with `adb uninstall io.github.zombi3slayz.qdisplay` (or SideQuest) removes the app
+  - type: textarea
+    id: failed
+    attributes:
+      label: What failed or looked wrong
+      description: Include tile error messages, input-test lines for dead buttons, and anything that crashed. Attach `qdisplay-logcat.txt` if you captured one, after stripping identifiers.
+    validations:
+      required: true
+  - type: textarea
+    id: launcher
+    attributes:
+      label: Launcher variant (optional)
+      description: |
+        Only after the standard APK passes. What happened when you pressed the Meta / Home button? If you ran `adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME`, paste the output (no serial).
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - label: I only sideloaded an APK. I did not flash firmware or change the bootloader.
+          required: true
+        - label: This report does not include serial numbers, account identifiers, or other personal data.
+          required: true

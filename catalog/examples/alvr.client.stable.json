@@ -1,0 +1,27 @@
+{
+  "$schema": "../store-catalog.schema.json",
+  "schemaVersion": 1,
+  "id": "alvr.client.stable",
+  "name": "ALVR Client",
+  "summary": "Open-source wireless PC VR streaming client (pairs with the ALVR streamer on Windows/Linux).",
+  "developer": "alvr-org",
+  "website": "https://github.com/alvr-org/ALVR",
+  "categories": ["streaming-display"],
+  "tags": ["streaming", "pcvr", "wireless"],
+  "modes": ["immersive_vr"],
+  "input": {
+    "quest_controllers": { "level": "supported", "source": "developer", "confidence": "medium", "notes": "Controllers are forwarded to SteamVR." },
+    "hand_tracking": { "level": "supported", "source": "developer", "confidence": "low", "notes": "Hand tracking forwarding exists; verify per version." },
+    "bluetooth_gamepad": { "level": "unknown", "source": "inferred", "confidence": "low", "notes": "A gamepad paired to the PC works for PC games; headset-side gamepad untested." },
+    "keyboard_mouse": { "level": "unknown", "source": "inferred", "confidence": "low" }
+  },
+  "devices": { "quest2": { "level": "supported", "source": "developer" }, "quest3": { "level": "supported", "source": "developer" } },
+  "license": { "type": "open-source", "spdx": "MIT", "sourceUrl": "https://github.com/alvr-org/ALVR", "redistributable": true, "evidence": "https://github.com/alvr-org/ALVR/blob/master/LICENSE" },
+  "pricing": "free",
+  "distribution": [
+    { "type": "github_release", "url": "https://github.com/alvr-org/ALVR/releases" }
+  ],
+  "status": "active",
+  "lastVerified": "2026-12-07",
+  "notes": "Example only. A real entry would also carry a direct_apk block with sha256 + signerSha256 computed by CI from the release APK."
+}

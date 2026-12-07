@@ -1,0 +1,50 @@
+name: Feature request
+description: Suggest an idea for the home app, monitor mode, store, or companion
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem and the idea. Please stay within the project safety rules in the README — we do not accept feature requests that require firmware flashing, bootloader unlocks, or bricking risk.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Area
+      options:
+        - Home / launcher
+        - Settings and input
+        - Monitor mode (wireless or wired display)
+        - App store and catalog
+        - Companion (Windows / Linux)
+        - Accessibility / themes
+        - Safety / recovery
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should we add or change? How would it work with hand tracking, Touch controllers, and Bluetooth gamepads?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, or existing tools (for example ALVR, Virtual Desktop, HDMI Link, SideQuest) we should reuse instead of reinventing.
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - label: This idea works as a normal sideloaded app or PC companion. It does not require custom firmware or a bootloader unlock.
+          required: true

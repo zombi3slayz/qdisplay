@@ -1,0 +1,48 @@
+# Build output
+artifacts/
+work-apk/
+build/
+out/
+dist/
+bin/
+gen/
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.apk.idsig
+*.sha256
+
+# Android / Java local state
+local.properties
+*.iml
+.idea/
+.gradle/
+gradle-app.setting
+.DS_Store
+*.log
+*.swp
+*~
+
+# Toolchains and signing material — never commit
+toolchain/
+*.keystore
+*.jks
+*.pk8
+*.pem
+*.p12
+!**/src/**/*.pem
+.android/
+
+# Optional local theme override
+design/theme_tokens.json
+apps/home/theme_tokens.override.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
